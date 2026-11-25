@@ -1,6 +1,6 @@
 **Sistema de Assistência Técnica Ergon**
 
-O intuito do sistema é ser usado por assistências técnicas para gerenciar Clientes, Funcionários, Ordens de Serviço, Fornecedores, Entradas e Saídas de dinheiro, Peças em estoque e emissão de relatórios.
+O intuito do sistema é ser usado por assistências técnicas para gerenciar Clientes, Funcionários, Ordens de Serviço (OS), Fornecedores, Entradas e Saídas de dinheiro, Peças em estoque e emissão de relatórios.
 
 
 Entidades:
@@ -33,7 +33,7 @@ Entidades:
 
     - a Assistência Técnica tem zero ou mais Fornecedor;
 
-    - a Assistência Técnica tem zero ou mais Ordens de Serviço;
+    - a Assistência Técnica tem zero ou mais OS;
 
 - **Cliente**:
 
@@ -51,25 +51,23 @@ Entidades:
 
     - Telefone
 
-    - endereco
+    - Endereco
 
     - Ativo (bool) 
 
   - Ações:
 
-    - solicitar uma Ordem de Serviço (OS) informando os dados do Aparelho e os detalhes para o serviço; 
+    - Acessar o sistema;
 
-    - aprovar ou recusar uma OS que pode ser gerada por um Funcionário; 
+    - Acompanhar as suas Oss;
 
-    - realizar Pagamentos; 
+    - Se cadastrar no sistema;
 
   - Cardinalidades:
 
-    - o Cliente tem um ou mais Aparelhos;
+    - o Cliente tem um ou mais Dispositivos;
 
     - o Cliente tem zero ou mais OS;
-
-    - o Cliente tem zero ou mais Pagamentos;
 
     - o Cliente pertence a uma Assistência Técnica;
 
@@ -95,9 +93,7 @@ Entidades:
 
   - Ações:
 
-    - receber uma solicitação OS;
-
-    - criar uma OS para enviar ao Cliente;
+    - criar uma OS;
 
     - receber um Pagamento;
 
@@ -105,9 +101,11 @@ Entidades:
 
     - verificar Estoque – Consulta de Peças por de relatórios;
 
-    - enviar a solicitação de uma Peça que está em Falta ao Gerente;
+    - enviar a solicitação de uma Peça que está em falta ao Gerente;
 
     - movimentar Peças do estoque para serem usadas em uma OS;
+
+    - ser responsável por zero ou mais OS;
 
   - Cardinalidades:
 
@@ -157,7 +155,7 @@ Entidades:
 
     - o Gerente pode ter zero ou mais solicitação de Peça;
 
-- **Aparelho**: 
+- **Dispositivo**: 
 
   - Atributos:
 
@@ -167,13 +165,13 @@ Entidades:
 
     - Modelo
 
-    - TipoAparelho
+    - TipoDispositivo
 
   - Cardinalidade:
 
-    - um Aparelho é de uma ou mais OS;
+    - o Dispositivo é de uma ou mais OS;
 
-    - um Aparelho é de um Cliente;
+    - o Dispositivo é de um Cliente;
 
 - Ordem de Serviço (OS): 
 
@@ -187,7 +185,7 @@ Entidades:
 
     - IdFuncionario
 
-    - IdAparelho
+    - IdDispositivo
 
     - Status
 
@@ -209,13 +207,13 @@ Entidades:
 
     - a OS é de uma Assistência Técnica;
 
-    - a OS tem um Aparelho;
+    - a OS tem um Dispositivo;
 
     - a OS tem zero ou mais Peças utilizadas;
 
-    - a OS tem um Pagamento
+    - a OS tem um Pagamento;
 
-    - a OS tem zerou ou várias Movimentações de Peça
+    - a OS tem zerou ou várias Movimentações de Peça;
 
 - **Pagamento**:
 
@@ -225,17 +223,31 @@ Entidades:
 
     - IdOrdemServico
 
+    - IdFormaPagamento
+
     - Valor
 
     - Data
-
-    - FormaPagamento
 
     - Status
 
   - Cardinalidades:
 
     - o Pagamento tem uma OS
+
+    - o Pagamento tem uma de FormaPagamento
+
+- **FormaPagamento**:
+
+  - Atributos:
+
+    - Id
+
+    - Nome
+
+  - Cardinalidades:
+
+    - a FormaPagamento tem zero ou mais Pagamento
 
 - **Receita**:
 
@@ -373,11 +385,15 @@ Entidades:
 
   - Regras adicionais:
 
-- **Cadastro do Cliente e do Aparelho**: os cadastros podem ocorrer de duas maneiras: 
+- **Cadastro de OS**: 
 
-  - Solicitação de OS: Quando o Cliente solicitar uma OS ele deverá informar obrigatoriamente: nome, e-mail, telefone, marca do aparelho, tipo, modelo e qual serviço deverá ser prestado;
+  - Registro direto de OS: O Funcionário poderá registrar diretamente as informações de um Cliente e de seu aparelho no sistema para cadastrar uma OS no sistema;
 
-  - Registro direto de OS: O Funcionário poderá registrar diretamente as informações que o um Cliente deve informar no momento de solicitação de uma OS;
+  - A OS cadastrada já terá passada pela analise do Funcionário e será iniciada com o status “Aguardando Início Reparo”;
+
+- **Cadastro do Cliente e do Dispositivo**: os cadastros podem ocorrer de duas maneiras: 
+
+  - Solicitação de OS: Quando o Funcionário registrar uma OS ele deverá informar obrigatoriamente o nome, e-mail e telefone do Clinete, bem como a Marca do Dispositivo, Tipo, Modelo e qual serviço deverá ser prestado no Aparelho;
 
 - **Gerente**:
 
@@ -387,23 +403,15 @@ Entidades:
 
 - **Status de uma OS**: 
 
-  - Solicitada: Quando o Cliente envia uma solicitação de OS;
+  - Aguardando Início Reparo: Após o Funcionário realizar o cadastro da OS com as informações do Cliente e do Dispositivo;
 
-  - Em Análise: Quando o Funcionário recebe a solicitação e estiver montando a devolutiva para o Cliente;
+  - Em Reparo: Quando o Funcionário inicia o processo de reparo no Dispositivo;
 
-  - Aguardando Aprovação: Quando for devolvida para o Cliente e o Cliente precisar aprovar ou recusar;
-
-  - Aprovada: Quando o Cliente tiver aprovado a devolutiva do Funcionário;
-
-  - Recusada: Quando o Cliente tiver recusado a devolutiva do Funcionário;
-
-  - Aguardando Reparo: Após o Cliente ter aprovado ou quando o Funcionário realizar o cadastro direto da OS com as informações do Cliente e do Aparelho;
-
-  - Em Reparo: Após o Cliente ter aprovado, o Funcionário inicia o processo de reparo no Aparelho;
-
-  - Finalizada: Quando o Funcionário tiver concluído o serviço no Aparelho;
+  - Finalizada: Quando o Funcionário tiver concluído o serviço no Dispositivo;
 
   - Paga: Quando o Cliente tiver pago o pelo serviço;
+
+  - A OS é finalizada quando o status Paga é alcançado.
 
 - **Peça**:
 
@@ -423,11 +431,15 @@ Entidades:
 
   - Solicitada por um Funcionário para um Gerente.
 
-  - Deve ser possível rastrear quem solicitou, a quem solicitou, quando solicitou, quando foi respondido, qual a quantidade, o que foi solicitado 
+  - Deve ser possível rastrear quem solicitou, a quem solicitou, quando solicitou, quando foi respondido, qual a quantidade e o que foi solicitado.
 
 - Movimentação de estoque:
 
   - Ação realizada por um Funcionário quando retira uma Peça do estoque.
 
-  - Deve ser possível rastrear quem retirou, quando retirou, o qual peça foi retirada, em qual serviço foi usado, a quantidade, a data e qual o tipo da movimentação
+  - Deve ser possível rastrear quem retirou, quando retirou, o qual peça foi retirada, em qual serviço foi usado, a quantidade, a data e qual o tipo da movimentação;
+
+- Pagamentos:
+
+  - O sistema não terá funcionalidades de gestão de pagamentos, apenas fará o registro deles.
 
