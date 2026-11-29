@@ -1,3 +1,9 @@
+# Versão administrativa — 29/11/2026
+
+Implementada a área global de administradores em React, Flask e PostgreSQL, substituindo o protótipo local anterior. API, esquema, interface, autenticação, convites, planos, cobranças, relatórios e testes de integração estão no repositório. Teste integrado com PostgreSQL descartável: aprovado. Testes unitários de autenticação: aprovados. Build React/Vite: aprovado. Na demonstração local, frontend, API e caixa de emails responderam por HTTP; login, convites enviados ao SMTP local, cadastro de assistências, geração de cobranças e registro de um pagamento funcionaram. A jornada completa por cliques no navegador e SMTP externo ainda não foram validados.
+
+## Histórico do protótipo anterior
+
 # Versão do Ergon
 
 ## Estado atual

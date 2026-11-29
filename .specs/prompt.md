@@ -1,3 +1,5 @@
+> **Atualização de escopo (29/11/2026):** a solicitação mais recente substitui a demonstração operacional descrita abaixo pela visão dos administradores. Consulte `.specs/IDEIA.md` para o escopo atual. Mantenha a stack e as regras didáticas e de banco deste documento.
+
 # Instruções do projeto Ergon — demonstração acadêmica local
 
 ## Contexto

@@ -1,16 +1,11 @@
-"""Testes da autenticação que não exigem PostgreSQL nem SMTP."""
-
+"""Validação de senha, JWT e montagem de email sem serviços externos."""
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
 from unittest import TestCase
 from unittest.mock import patch
 import os
 
-import jwt
-
 import auth
-from app import actor, app
-from services import RuleError
+import app as api_app
 
 
 @contextmanager
@@ -20,63 +15,44 @@ def fake_transaction():
 
 class AuthenticationTests(TestCase):
     def setUp(self):
-        self.secret = "segredo-de-teste-com-mais-de-trinta-e-dois-caracteres"
-        self.environment = patch.dict(os.environ, {"JWT_SECRET": self.secret})
+        self.environment = patch.dict(os.environ, {'JWT_SECRET': 'segredo-de-teste-com-mais-de-trinta-e-dois-caracteres'})
         self.environment.start()
         self.addCleanup(self.environment.stop)
 
-    def test_password_is_salted_and_verified(self):
-        first = auth.password_hash("SenhaErgon123!")
-        second = auth.password_hash("SenhaErgon123!")
+    def test_password_rules_and_salt(self):
+        first = auth.password_hash('Aa1!aaaa')
+        second = auth.password_hash('Aa1!aaaa')
         self.assertNotEqual(first, second)
-        self.assertNotIn("SenhaErgon123!", first)
-        self.assertTrue(auth.verify_password("SenhaErgon123!", first))
-        self.assertFalse(auth.verify_password("SenhaErrada123!", first))
+        self.assertTrue(auth.verify_password('Aa1!aaaa', first))
+        self.assertFalse(auth.verify_password('senha-errada', first))
+        for value in ('aa1!aaaa', 'AA1!AAAA', 'Aaaaaaaa', 'Aa1!aaa', 'Aa1!aaaaaaaaa'):
+            with self.subTest(value=value), self.assertRaises(auth.AccessError):
+                auth.password_hash(value)
 
-    def test_password_accepts_eight_characters_and_rejects_seven(self):
-        self.assertTrue(auth.verify_password("abc12345", auth.password_hash("abc12345")))
-        with self.assertRaises(RuleError):
-            auth.password_hash("abc1234")
-
-    def test_staff_token_requires_active_matching_session_version(self):
-        account = {
-            "Id": 7, "Nome": "Gerente", "Email": "gerente@teste.com",
-            "SenhaHash": auth.password_hash("SenhaErgon123!"), "Ativo": True,
-            "VersaoSessao": 2, "AssistenciaAtiva": True, "Gerente": True,
-        }
-        with patch.object(auth, "transaction", fake_transaction), patch.object(auth, "one", return_value=account):
-            result = auth.login(3, account["Email"], "SenhaErgon123!")
-            claims = jwt.decode(result["token"], self.secret, algorithms=["HS256"])
-            self.assertEqual((claims["kind"], claims["assistanceId"], claims["version"]), ("funcionario", 3, 2))
-            self.assertTrue(auth.principal(result["token"])["gerente"])
-            account["VersaoSessao"] = 3
-            with self.assertRaises(RuleError):
-                auth.principal(result["token"])
-
-    def test_client_cannot_use_staff_route(self):
-        account = {
-            "Id": 9, "Nome": "Cliente", "Email": "cliente@teste.com",
-            "Ativo": True, "VersaoSessao": 0, "AssistenciaAtiva": True,
-        }
-        now = datetime.now(timezone.utc)
-        token = jwt.encode({
-            "sub": "9", "kind": "cliente", "assistanceId": 3,
-            "version": 0, "iat": now, "exp": now + timedelta(hours=1),
-        }, self.secret, algorithm="HS256")
-        with patch.object(auth, "transaction", fake_transaction), patch.object(auth, "one", return_value=account):
-            with app.test_request_context(headers={"Authorization": "Bearer " + token}):
-                with self.assertRaises(RuleError) as blocked:
-                    actor()
-        self.assertEqual(blocked.exception.status, 403)
-
-    def test_expired_token_is_rejected_before_database_access(self):
-        old = datetime.now(timezone.utc) - timedelta(hours=2)
-        token = jwt.encode({
-            "sub": "7", "kind": "funcionario", "assistanceId": 3,
-            "version": 0, "iat": old, "exp": old + timedelta(hours=1),
-        }, self.secret, algorithm="HS256")
-        with patch.object(auth, "transaction") as database:
-            with self.assertRaises(RuleError) as blocked:
+    def test_jwt_requires_active_account_and_session_version(self):
+        account = {'Id': 3, 'Nome': 'Admin', 'Email': 'admin@example.test', 'Celular': '71999999999',
+                   'Master': True, 'Tipo': 'Master', 'Ativo': True, 'VersaoSessao': 2,
+                   'SenhaHash': auth.password_hash('Aa1!aaaa')}
+        with patch.object(auth, 'transaction', fake_transaction), patch.object(auth, 'one', return_value=account):
+            token = auth.login(account['Email'], 'Aa1!aaaa')['token']
+            self.assertTrue(auth.principal(token)['master'])
+            with self.assertRaises(auth.AccessError):
+                auth.principal(token + 'x')
+            account['VersaoSessao'] = 3
+            with self.assertRaises(auth.AccessError):
                 auth.principal(token)
-            database.assert_not_called()
-        self.assertEqual(blocked.exception.status, 401)
+            account['VersaoSessao'] = 2
+            account['Ativo'] = False
+            with self.assertRaises(auth.AccessError):
+                auth.principal(token)
+
+    def test_recovery_email_contains_frontend_link(self):
+        with patch.dict(os.environ, {'PUBLIC_FRONTEND_URL': 'http://localhost:5173'}), \
+             patch.object(api_app.mail, 'send') as send:
+            api_app.app.config['MAIL_SERVER'] = 'localhost'
+            api_app.app.config['MAIL_DEFAULT_SENDER'] = 'teste@ergon.local'
+            with api_app.app.app_context():
+                api_app.send_link('admin@example.test', 'Recuperacao', 'token-123')
+            message = send.call_args.args[0]
+            self.assertIn('http://localhost:5173/?redefinir=token-123', message.body)
+            self.assertEqual(message.recipients, ['admin@example.test'])
