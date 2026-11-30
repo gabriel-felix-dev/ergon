@@ -9,3 +9,6 @@ dist/
 !.env.example
 back-end/.certificado-supabase/
 back-end/.test-mail/
+back-end/.venv-workers*/
+back-end/python_modules/
+back-end/pylock.toml

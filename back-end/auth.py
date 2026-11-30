@@ -2,13 +2,13 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
-import os
 import re
 import secrets
 
 import jwt
 
 from db import execute, one, transaction
+from config import setting
 
 SESSION_HOURS = 12
 PASSWORD_RULE = re.compile(r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^\w\s]).{8,12}$', re.UNICODE)
@@ -46,7 +46,7 @@ def verify_password(password, stored):
 
 
 def secret():
-    value = os.environ.get('JWT_SECRET', '')
+    value = setting('JWT_SECRET', '')
     if len(value) < 32:
         raise RuntimeError('Configure JWT_SECRET com pelo menos 32 caracteres')
     return value

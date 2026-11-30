@@ -1,0 +1,12 @@
+# Copie para .dev.vars (desenvolvimento) ou .env.production (deploy).
+# Substitua os valores e nunca envie esses arquivos ao Git.
+DATABASE_URL="postgresql://postgres.PROJECT_REF:SENHA_CODIFICADA@POOLER_HOST:6543/postgres"
+JWT_SECRET="gere-uma-chave-aleatoria-com-pelo-menos-32-caracteres"
+FRONTEND_ORIGIN="http://localhost:5173"
+PUBLIC_FRONTEND_URL="http://localhost:5173"
+MAIL_SERVER="smtp.exemplo.com"
+MAIL_PORT="587"
+MAIL_USE_TLS="true"
+MAIL_USERNAME="usuario-smtp"
+MAIL_PASSWORD="senha-smtp"
+MAIL_DEFAULT_SENDER="ergon@seudominio.com"

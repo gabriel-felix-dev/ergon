@@ -6,7 +6,7 @@ import ssl
 from urllib.parse import unquote, urlparse
 
 import pg8000.dbapi
-from flask import has_request_context, request
+from config import setting
 
 
 class DatabaseConfigurationError(Exception):
@@ -18,13 +18,7 @@ class DatabaseUnavailableError(Exception):
 
 
 def _database_url():
-    if has_request_context():
-        worker_env = request.environ.get("workers.env")
-        if worker_env is not None:
-            value = getattr(worker_env, "DATABASE_URL", None)
-            if value:
-                return str(value)
-    value = os.environ.get("DATABASE_URL")
+    value = setting("DATABASE_URL")
     if not value:
         raise DatabaseConfigurationError("Configure DATABASE_URL com a URI real do PostgreSQL")
     return value

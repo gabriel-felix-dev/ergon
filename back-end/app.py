@@ -1,6 +1,8 @@
 """API REST da área de administradores do Ergon."""
 from datetime import date, datetime
+from email.message import EmailMessage
 import os
+import smtplib
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -10,6 +12,7 @@ from flask.json.provider import DefaultJSONProvider
 from flask_mail import Mail, Message
 
 import auth
+from config import setting, worker_env
 from db import DatabaseConfigurationError, DatabaseUnavailableError
 import services
 
@@ -38,7 +41,7 @@ app.json = ISOJSONProvider(app)
 
 @app.after_request
 def response_headers(response):
-    origin = os.environ.get('FRONTEND_ORIGIN', 'http://localhost:5173')
+    origin = setting('FRONTEND_ORIGIN', 'http://localhost:5173')
     if request.headers.get('Origin') == origin:
         response.headers['Access-Control-Allow-Origin'] = origin
         response.headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type'
@@ -112,15 +115,31 @@ def period():
 
 
 def send_link(target, kind, token):
-    base = os.environ.get('PUBLIC_FRONTEND_URL', '').rstrip('/')
-    if not base or not app.config['MAIL_SERVER'] or not app.config['MAIL_DEFAULT_SENDER']:
+    base = setting('PUBLIC_FRONTEND_URL', '').rstrip('/')
+    server = setting('MAIL_SERVER', '')
+    sender = setting('MAIL_DEFAULT_SENDER', '')
+    if not base or not server or not sender:
         raise services.RuleError('Configure PUBLIC_FRONTEND_URL e SMTP para enviar emails', 503)
     param = 'redefinir' if kind == 'Recuperacao' else 'convite'
     url = f'{base}/?{param}={quote(token)}'
     subject = 'Recuperação de senha — Ergon' if kind == 'Recuperacao' else 'Convite para cadastro — Ergon'
-    message = Message(subject, recipients=[target], body=f'Acesse o link para continuar no Ergon:\n{url}\n')
+    body_text = f'Acesse o link para continuar no Ergon:\n{url}\n'
     try:
-        mail.send(message)
+        if worker_env() is None:
+            mail.send(Message(subject, recipients=[target], body=body_text))
+        else:
+            message = EmailMessage()
+            message['Subject'] = subject
+            message['From'] = sender
+            message['To'] = target
+            message.set_content(body_text)
+            with smtplib.SMTP(server, int(setting('MAIL_PORT', '587')), timeout=10) as smtp:
+                if setting('MAIL_USE_TLS', 'true').lower() == 'true':
+                    smtp.starttls()
+                username = setting('MAIL_USERNAME', '')
+                if username:
+                    smtp.login(username, setting('MAIL_PASSWORD', ''))
+                smtp.send_message(message)
     except Exception as error:
         app.logger.error('Falha no envio do email: %s', error)
         raise services.RuleError('Não foi possível enviar o email; tente novamente', 503) from error

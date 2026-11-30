@@ -1,6 +1,8 @@
 # Ergon — administração de assistências técnicas
 
-Sistema web local para Administradores Master e Comum, baseado em `idealizacao-ergon-multi-tenant.md` da branch `documentacao`. O frontend usa React/Vite, a API usa Flask e os dados ficam em PostgreSQL. Esta entrega cobre a **visão dos administradores**; a operação interna de gerentes, técnicos e clientes é uma etapa separada.
+Para publicar no Supabase, Cloudflare Workers e Cloudflare Pages, siga o [guia de publicação](DEPLOY.md).
+
+Sistema web para Administradores Master e Comum, baseado em `idealizacao-ergon-multi-tenant.md` da branch `documentacao`. O frontend usa React/Vite, a API usa Flask e os dados ficam em PostgreSQL. Esta entrega cobre a **visão dos administradores**; a operação interna de gerentes, técnicos e clientes é uma etapa separada.
 
 ## Funcionalidades
 

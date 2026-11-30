@@ -3,9 +3,11 @@ from contextlib import contextmanager
 from unittest import TestCase
 from unittest.mock import patch
 import os
+from types import SimpleNamespace
 
 import auth
 import app as api_app
+import db
 
 
 @contextmanager
@@ -47,12 +49,35 @@ class AuthenticationTests(TestCase):
                 auth.principal(token)
 
     def test_recovery_email_contains_frontend_link(self):
-        with patch.dict(os.environ, {'PUBLIC_FRONTEND_URL': 'http://localhost:5173'}), \
+        with patch.dict(os.environ, {'PUBLIC_FRONTEND_URL': 'http://localhost:5173',
+                                  'MAIL_SERVER': 'localhost',
+                                  'MAIL_DEFAULT_SENDER': 'teste@ergon.local'}), \
              patch.object(api_app.mail, 'send') as send:
-            api_app.app.config['MAIL_SERVER'] = 'localhost'
-            api_app.app.config['MAIL_DEFAULT_SENDER'] = 'teste@ergon.local'
             with api_app.app.app_context():
                 api_app.send_link('admin@example.test', 'Recuperacao', 'token-123')
             message = send.call_args.args[0]
             self.assertIn('http://localhost:5173/?redefinir=token-123', message.body)
             self.assertEqual(message.recipients, ['admin@example.test'])
+
+    def test_worker_bindings_supply_auth_cors_and_email(self):
+        env = SimpleNamespace(
+            DATABASE_URL='postgresql://user:password@pooler.example.test:6543/postgres',
+            JWT_SECRET='segredo-do-worker-com-mais-de-trinta-e-dois-caracteres',
+            FRONTEND_ORIGIN='https://ergon-web.pages.dev',
+            PUBLIC_FRONTEND_URL='https://ergon-web.pages.dev',
+            MAIL_SERVER='smtp.example.test', MAIL_PORT='587', MAIL_USE_TLS='true',
+            MAIL_USERNAME='user', MAIL_PASSWORD='password',
+            MAIL_DEFAULT_SENDER='ergon@example.test',
+        )
+        with api_app.app.test_request_context(
+            '/api/health', headers={'Origin': env.FRONTEND_ORIGIN},
+            environ_overrides={'workers.env': env},
+        ), patch.object(api_app.smtplib, 'SMTP') as smtp:
+            self.assertEqual(auth.secret(), env.JWT_SECRET)
+            self.assertEqual(db._database_url(), env.DATABASE_URL)
+            response = api_app.response_headers(api_app.app.response_class())
+            self.assertEqual(response.headers['Access-Control-Allow-Origin'], env.FRONTEND_ORIGIN)
+            api_app.send_link('admin@example.test', 'Recuperacao', 'token-123')
+            message = smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
+            self.assertIn('https://ergon-web.pages.dev/?redefinir=token-123', message.get_content())
+            smtp.return_value.__enter__.return_value.starttls.assert_called_once()
