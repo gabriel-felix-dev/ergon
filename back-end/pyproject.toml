@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["app", "auth", "config", "db", "services", "worker", "bootstrap_master", "generate_charges"]
+py-modules = ["app", "auth", "config", "db", "services", "worker", "bootstrap_master", "generate_charges", "supabase_ca"]
 
 [project]
 name = "ergon-api"

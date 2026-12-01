@@ -7,6 +7,7 @@ from urllib.parse import unquote, urlparse
 
 import pg8000.dbapi
 from config import setting
+from supabase_ca import SUPABASE_ROOT_CA
 
 
 class DatabaseConfigurationError(Exception):
@@ -29,10 +30,12 @@ def _ssl_context(host):
     ca_file = os.environ.get("DATABASE_SSL_CA_FILE")
     if ca_file:
         context.load_verify_locations(cafile=ca_file)
+    elif host.endswith(".pooler.supabase.com"):
+        context.load_verify_locations(cadata=SUPABASE_ROOT_CA)
+    if host.endswith(".pooler.supabase.com"):
         # O intermediário do pooler Supabase não tem Key Usage. Python 3.13+
         # o rejeita em modo X.509 estrito; CA e hostname continuam verificados.
-        if host.endswith(".pooler.supabase.com"):
-            context.verify_flags &= ~ssl.VERIFY_X509_STRICT
+        context.verify_flags &= ~ssl.VERIFY_X509_STRICT
     return context
 
 
