@@ -71,7 +71,7 @@ Este segundo script deve ser executado **depois** de as tabelas existirem. Se vo
 4. Se a senha do banco tiver caracteres especiais, codifique **somente a senha** para URL. Exemplo fictício: `G@b4545` vira `G%40b4545` na URI, porque `@` vira `%40`. Outros exemplos: `:` vira `%3A`, `/` vira `%2F`, `#` vira `%23`, `$` vira `%24` e `%` vira `%25`. Não codifique os dois-pontos e barras que separam as partes da própria URI.
 5. Guarde essa URI completa em local privado. Você a colocará em `DATABASE_URL` no arquivo privado `.env.production`; o script de criação do primeiro administrador lerá a mesma URI desse arquivo. **Não a coloque no Pages nem no GitHub.**
 
-A API inclui a **CA pública do Supabase** para verificar o certificado TLS do pooler. Ela não é uma senha. Se você publicou o Worker antes dessa correção, publique-o novamente pelo comando do passo 3.3 para atualizar o código online. [O Supabase explica a verificação da CA e do nome do servidor](https://supabase.com/docs/guides/database/connecting-to-postgres#ssl).
+O script local de criação do Master usa essa URI do pooler e verifica o certificado TLS com a **CA pública do Supabase**, incluída no código. O Worker publicado usa o **Hyperdrive da Cloudflare** para consultar o banco; a URI do pooler continua em `.env.production` para o script local. A CA pública não é uma senha. [O Supabase explica a verificação da CA e do nome do servidor](https://supabase.com/docs/guides/database/connecting-to-postgres#ssl).
 
 **Conferência da etapa 1:** as sete tabelas existem; o segundo script terminou sem erro; você tem a URI do **Transaction pooler** com a senha do banco no lugar do marcador.
 
@@ -139,7 +139,7 @@ O projeto do frontend no Pages poderá se chamar `ergon-web`, com endereço prev
    MAIL_DEFAULT_SENDER="seu-email@gmail.com"
    ```
 
-   Em `MAIL_USERNAME` e `MAIL_DEFAULT_SENDER`, use o **mesmo endereço Gmail que você controla**. Em `MAIL_PASSWORD`, use uma **senha de aplicativo do Google**, não a senha normal da sua conta. Para criar essa senha, ative a verificação em duas etapas e abra [Senhas de app](https://myaccount.google.com/apppasswords) na sua conta Google. Algumas contas, especialmente de trabalho ou escola, podem não disponibilizar essa opção. Se usar outro provedor, **não copie o host do Gmail**: pegue os dados SMTP no painel dele. [Configuração SMTP do Gmail](https://support.google.com/mail/answer/7104828) · [Requisitos das senhas de app](https://support.google.com/accounts/answer/185833).
+   Em `MAIL_USERNAME` e `MAIL_DEFAULT_SENDER`, use o **mesmo endereço Gmail que você controla**. Em `MAIL_PASSWORD`, use uma **senha de aplicativo do Google de 16 caracteres, sem espaços**, não a senha normal da sua conta. Para criar essa senha, ative a verificação em duas etapas e abra [Senhas de app](https://myaccount.google.com/apppasswords) na sua conta Google. Se perdeu ou digitou algum caractere errado, gere outra senha de aplicativo; não é possível consultar a senha anterior. Algumas contas, especialmente de trabalho ou escola, podem não disponibilizar essa opção. Se usar outro provedor, **não copie o host do Gmail**: pegue os dados SMTP no painel dele. [Configuração SMTP do Gmail](https://support.google.com/mail/answer/7104828) · [Requisitos das senhas de app](https://support.google.com/accounts/answer/185833).
 7. Se uma senha SMTP contiver `$`, escreva `\$` no arquivo para evitar que o Wrangler interprete o símbolo como variável. Na senha **dentro da URI do banco**, use a codificação de URL do passo 1.2; `$` vira `%24`.
 8. No Bloco de Notas, pressione `Ctrl+S` para salvar e feche a janela. O arquivo `.env.production` não deve ser enviado ao GitHub.
 
@@ -169,6 +169,34 @@ wsl --distribution Ubuntu -- bash -lc 'uv run pywrangler login'
 
 Espere. O comando poderá abrir o navegador ou imprimir um link. Se imprimir um link, abra-o no navegador. Entre na **mesma conta Cloudflare** em que você quer hospedar o Ergon e aceite a autorização do Wrangler. Volte ao PowerShell e aguarde a confirmação de login. Isso autoriza o programa a publicar na sua conta; ainda não publica o Ergon.
 
+### 3.2.1. Conexão do Worker com o Supabase
+
+Nesta conta Cloudflare, a configuração **Hyperdrive `ergon-db` já foi criada** e ligada ao Worker em [`back-end/wrangler.jsonc`](back-end/wrangler.jsonc). Ela usa a conexão direta do Supabase, TLS com verificação do certificado e consultas sem cache. **Não precisa criar outra configuração nem alterar o identificador para repetir o deploy nesta conta.** O `DATABASE_URL` em `.env.production` continua necessário para criar o Master no seu computador.
+
+Se publicar este repositório em **outra conta Cloudflare**, o identificador atual do Hyperdrive não funcionará lá. Crie uma configuração Hyperdrive nessa conta com a conexão **Direct connection** do Supabase e a CA do banco, desative o cache de consultas, e substitua o `id` em `wrangler.jsonc` antes do deploy. [Guia oficial da Cloudflare para Supabase e Hyperdrive](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/supabase/). O [plano gratuito inclui até 100.000 consultas Hyperdrive por dia](https://developers.cloudflare.com/hyperdrive/platform/pricing/).
+
+### 3.2.2. Publicar o Worker privado de email
+
+O Ergon usa um segundo Worker, **`ergon-mailer`**, para enviar emails pelo Gmail. Ele **não tem endereço público**: a API `ergon-api` o chama por uma ligação interna da Cloudflare. Nesta conta, ele já está publicado. Em uma instalação nova ou depois de alterar a senha de aplicativo do Gmail, recrie seu arquivo privado e publique-o pelo PowerShell, ainda em `back-end`:
+
+```powershell
+$linhas = Get-Content -LiteralPath '.env.production'
+$nomes = @('MAIL_SERVER', 'MAIL_USERNAME', 'MAIL_PASSWORD', 'MAIL_DEFAULT_SENDER')
+$configEmail = foreach ($nome in $nomes) {
+    $linha = $linhas | Where-Object { $_ -like "$nome=*" } | Select-Object -First 1
+    if (-not $linha) { throw "Configuração ausente: $nome" }
+    $linha
+}
+$configEmail += 'MAIL_PORT="587"'
+$destino = Join-Path (Get-Location).Path 'mailer-worker\.env.production'
+[System.IO.File]::WriteAllText($destino, (($configEmail -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
+Set-Location mailer-worker
+wsl --distribution Ubuntu -- bash -lc 'npx --yes wrangler deploy --secrets-file .env.production'
+Set-Location ..
+```
+
+O comando copia **somente** as cinco configurações de email para o arquivo privado do `ergon-mailer`, ignorado pelo Git. Não mostre esses arquivos em capturas de tela. Procure `Uploaded ergon-mailer` no final; `No targets deployed` é esperado porque o Worker é acessível apenas pela ligação interna. [A Cloudflare explica as ligações internas entre Workers](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/).
+
 ### 3.3. Conferir o pacote e publicar
 
 Primeiro, mande preparar o pacote **sem enviar** para a Cloudflare:
@@ -183,7 +211,7 @@ A primeira execução pode demorar porque instala componentes Python. Espere a c
 wsl --distribution Ubuntu -- bash -lc 'uv run pywrangler deploy --secrets-file .env.production'
 ```
 
-Esse segundo comando envia **o código Python e os valores privados de `.env.production`**. Se for perguntado sobre criar/ativar o subdomínio `workers.dev`, siga a instrução mostrada. No final, procure a URL HTTPS do Worker, parecida com `https://ergon-api.algum-subdominio.workers.dev`, e **guarde-a**. Não invente o subdomínio: copie o que apareceu. O nome `ergon-api` vem da configuração do projeto. Você poderá ver o Worker depois no painel **Workers & Pages** da Cloudflare, mas não precisa clicar em **Create** para criá-lo manualmente.
+Esse segundo comando envia **o código Python e os valores privados de `.env.production`** e liga o Hyperdrive e o `ergon-mailer` configurados em `wrangler.jsonc`. Publique o `ergon-mailer` primeiro, conforme o passo 3.2.2. Se for perguntado sobre criar/ativar o subdomínio `workers.dev`, siga a instrução mostrada. No final, procure a URL HTTPS do Worker, parecida com `https://ergon-api.algum-subdominio.workers.dev`, e **guarde-a**. Não invente o subdomínio: copie o que apareceu. O nome `ergon-api` vem da configuração do projeto. Você poderá ver o Worker depois no painel **Workers & Pages** da Cloudflare, mas não precisa clicar em **Create** para criá-lo manualmente.
 
 ### 3.4. Ver se a API respondeu
 
@@ -226,6 +254,16 @@ try {
 ```
 
 Procure a mensagem `Administrador Master inicial criado`. Se o programa disser que **já existe um administrador**, não repita a criação: esse passo já foi feito. Se aparecer erro de conexão, confirme a URI do banco em `.env.production` e consulte em **Supabase → Connect** a conexão indicada para a sua rede. Não copie a URI para mensagens ou capturas de tela. Guarde o email e a senha do Master: serão usados no teste final.
+
+Se o Master já existe, mas você perdeu a senha e o envio de email ainda não funciona, pode redefini-la **no seu computador** com:
+
+```powershell
+wsl --distribution Ubuntu -- bash -lc 'uv run python reset_master_password.py'
+```
+
+O programa lê a URI privada de `.env.production`, pede o **email cadastrado do Master** e a nova senha duas vezes, sem mostrá-la no terminal. Use de 8 a 12 caracteres com maiúscula, minúscula, número e caractere especial. Ele atualiza apenas o Master ativo desse email e encerra as sessões anteriores. Procure `Senha do Master atualizada`; depois entre de novo no Pages. Não coloque a senha na linha de comando.
+
+Se o Master foi criado com a versão antiga do projeto e a senha correta não entra no Worker, faça **uma redefinição de senha** pelo email ou pelo comando local acima. A versão antiga criava hashes com 600.000 iterações, que o WebCrypto do Worker não consegue verificar; a versão atual usa 100.000. Depois da redefinição, a nova senha funciona no Worker. Não é necessário criar outro Master.
 
 ## 5. Publicar as telas no Cloudflare Pages
 
@@ -295,7 +333,7 @@ Por exemplo, se o deploy mostrou `https://ergon-api.exemplo.workers.dev`, coloqu
 
 1. Na página de login do Pages, use o email e a senha do Master criados no passo 4. Se conseguir entrar, o navegador chamou o Worker, o Worker validou o usuário no Supabase e o CORS permitiu a chamada.
 2. Crie um plano de teste pela interface. Atualize a página e confira que o plano continua lá: isso testa a gravação no banco.
-3. Faça um convite de teste para um email **seu**. Abra a caixa de entrada e a pasta de spam. O link recebido deve começar com a URL real do Pages. Teste também a recuperação de senha. Isso verifica o serviço SMTP; o endpoint `/api/health` não testa email.
+3. Faça um convite de teste para um email **seu**. Abra a caixa de entrada e a pasta de spam. O link recebido deve começar com a URL real do Pages. Teste também a recuperação de senha: use a nova senha e confirme que consegue entrar. Cada novo pedido invalida os links anteriores; use sempre o email mais recente dentro de 30 minutos. **Não compartilhe capturas que mostrem a URL inteira do link**, pois ela contém o token. Isso verifica o serviço SMTP; o endpoint `/api/health` não testa email.
 4. No Supabase, abra **Table Editor** e confirme que os registros criados aparecem nas tabelas correspondentes. Não rode os testes automatizados de integração contra esse banco: eles limpam tabelas do banco de teste.
 
 ### Se algo der errado
@@ -303,18 +341,19 @@ Por exemplo, se o deploy mostrou `https://ergon-api.exemplo.workers.dev`, coloqu
 | O que você vê | O que conferir |
 | --- | --- |
 | O build do Pages falha | **Pages → Deployments → build log**. Confira `front-end`, `npm run build`, `dist` e `VITE_API_URL`. |
-| A página abre, mas o login não funciona | Pressione `F12` no navegador, abra **Network/Rede** e veja se a chamada vai para a URL do Worker. Confira `VITE_API_URL` no Pages e faça novo deploy após mudar a variável. |
+| A página abre, mas o login não funciona | Pressione `F12` no navegador, abra **Network/Rede** e veja se a chamada vai para a URL do Worker. Confira `VITE_API_URL` no Pages e faça novo deploy após mudar a variável. Se o Master foi criado antes da correção de PBKDF2, redefina a senha uma vez pelo email ou pelo comando local do passo 4. |
 | Erro de **CORS** | `FRONTEND_ORIGIN` no `.env.production` deve ser exatamente o início da URL aberta no navegador: `https://` e o mesmo subdomínio, sem barra final. Salve e publique novamente o Worker. |
-| Erro `503` ao consultar dados | Confira a URI `DATABASE_URL`, a codificação da senha, o estado do banco no Supabase e os **logs do Worker** na Cloudflare. Se o erro mencionar certificado TLS, publique novamente o Worker com o código que inclui a CA do Supabase. `/api/health` pode continuar respondendo mesmo com o banco desconectado. |
-| Emails não chegam | Confira `MAIL_SERVER`, usuário, senha, porta `587`, remetente permitido e logs do Worker. |
+| Erro `500` ou `503` ao consultar dados | Confira o estado do banco no Supabase, a configuração **Hyperdrive `ergon-db`** e os **logs do Worker** na Cloudflare. No computador, confira também a URI `DATABASE_URL` se a criação do Master falhar. `/api/health` pode continuar respondendo mesmo com o banco desconectado. |
+| Emails não chegam | Confira `MAIL_SERVER`, usuário, senha de aplicativo do Gmail com **16 caracteres sem espaços**, porta `587` e remetente permitido. Refaça o passo **3.2.2** para publicar a senha nova no `ergon-mailer`. Confira os logs dos Workers `ergon-api` e `ergon-mailer`; só salvar `.env.production` não atualiza os segredos online. |
 | Erro `1102` ou limite de CPU | O [Workers Free permite 10 ms de CPU por requisição](https://developers.cloudflare.com/workers/platform/limits/). A autenticação usa PBKDF2 e pode exceder o limite. Confira os logs; se acontecer, avalie Workers Paid antes de depender do sistema na apresentação. |
 
-**O sistema só está validado quando login, gravação no banco e envio de email funcionarem.** O empacotamento local do Worker foi testado nesta máquina; o deploy real e essas integrações precisam ser verificados na sua conta.
+**O sistema só está validado quando login, gravação no banco e envio de email funcionarem.** `/api/health` e o empacotamento local não verificam essas integrações; faça os testes reais descritos acima.
 
 ## 7. Continuar desenvolvendo com o sistema online
 
 - **Alterou apenas o frontend?** Faça commit e `git push` para a branch de produção escolhida no Pages. O Pages fará um novo build automaticamente. Você pode mudar a branch de produção depois em **Pages → Settings → Build → Branch control**; a troca não faz merge de código.
 - **Alterou o back-end?** No PowerShell, entre em `back-end` e repita `wsl --distribution Ubuntu -- bash -lc 'uv run pywrangler deploy --secrets-file .env.production'`. Fazer apenas `git push` não atualiza esse Worker no fluxo deste guia.
+- **Alterou o envio de email ou a senha de aplicativo?** Na pasta `back-end`, repita o passo **3.2.2** para atualizar o Worker privado `ergon-mailer`. Se mudar o remetente ou a URL do frontend, publique também `ergon-api`.
 - **Alterou os dois?** Envie o frontend ao GitHub, publique o Worker pelo comando e teste o login novamente. Se mudar a URL do Worker, atualize `VITE_API_URL` no Pages e faça um novo deploy do Pages.
 - **Alterou o esquema do banco?** Prepare uma migração SQL específica e uma exportação/backup antes de aplicá-la. **Não execute `script-ergon.sql` novamente em produção.** O plano Free do Supabase não fornece backups automáticos para download; uma exportação com `pg_dump` ou um plano com backups precisa ser planejado antes de mudanças estruturais.
 - O projeto Free do Supabase [pode pausar após baixa atividade](https://supabase.com/docs/guides/platform/free-project-pausing). Entre no sistema e faça um teste completo antes da apresentação de **10/12**; se estiver pausado, abra o projeto no painel Supabase e use **Resume project**.

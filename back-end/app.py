@@ -1,8 +1,6 @@
 """API REST da área de administradores do Ergon."""
 from datetime import date, datetime
-from email.message import EmailMessage
 import os
-import smtplib
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -114,6 +112,12 @@ def period():
     return month, year
 
 
+def send_worker_mail(mailer, target, subject, body_text):
+    from pyodide.ffi import run_sync
+
+    run_sync(mailer.sendEmail(target, subject, body_text))
+
+
 def send_link(target, kind, token):
     base = setting('PUBLIC_FRONTEND_URL', '').rstrip('/')
     server = setting('MAIL_SERVER', '')
@@ -128,20 +132,12 @@ def send_link(target, kind, token):
         if worker_env() is None:
             mail.send(Message(subject, recipients=[target], body=body_text))
         else:
-            message = EmailMessage()
-            message['Subject'] = subject
-            message['From'] = sender
-            message['To'] = target
-            message.set_content(body_text)
-            with smtplib.SMTP(server, int(setting('MAIL_PORT', '587')), timeout=10) as smtp:
-                if setting('MAIL_USE_TLS', 'true').lower() == 'true':
-                    smtp.starttls()
-                username = setting('MAIL_USERNAME', '')
-                if username:
-                    smtp.login(username, setting('MAIL_PASSWORD', ''))
-                smtp.send_message(message)
+            mailer = getattr(worker_env(), 'MAILER', None)
+            if mailer is None:
+                raise RuntimeError('Binding MAILER não configurado')
+            send_worker_mail(mailer, target, subject, body_text)
     except Exception as error:
-        app.logger.error('Falha no envio do email: %s', error)
+        app.logger.error('Falha no envio do email (%s): %s', type(error).__name__, error)
         raise services.RuleError('Não foi possível enviar o email; tente novamente', 503) from error
 
 

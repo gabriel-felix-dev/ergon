@@ -6,7 +6,7 @@ import ssl
 from urllib.parse import unquote, urlparse
 
 import pg8000.dbapi
-from config import setting
+from config import setting, worker_env
 from supabase_ca import SUPABASE_ROOT_CA
 
 
@@ -40,18 +40,29 @@ def _ssl_context(host):
 
 
 def _connect():
-    parts = urlparse(_database_url())
-    if parts.scheme not in ("postgres", "postgresql") or not parts.hostname:
-        raise DatabaseConfigurationError("DATABASE_URL deve ser uma URL PostgreSQL válida")
-    if parts.hostname == "host":
-        raise DatabaseConfigurationError("DATABASE_URL ainda usa o servidor de exemplo 'host'; informe o endereço real do PostgreSQL")
-    try:
-        port = parts.port or 5432
-    except ValueError as error:
-        raise DatabaseConfigurationError("DATABASE_URL tem uma porta inválida") from error
-    local = parts.hostname in ("localhost", "127.0.0.1", "::1")
-    try:
-        return pg8000.dbapi.connect(
+    binding = getattr(worker_env(), "HYPERDRIVE", None)
+    if binding is not None:
+        options = dict(
+            user=binding.user,
+            password=binding.password,
+            host=binding.host,
+            port=int(binding.port),
+            database=binding.database,
+            ssl_context=False,
+            timeout=10,
+        )
+    else:
+        parts = urlparse(_database_url())
+        if parts.scheme not in ("postgres", "postgresql") or not parts.hostname:
+            raise DatabaseConfigurationError("DATABASE_URL deve ser uma URL PostgreSQL válida")
+        if parts.hostname == "host":
+            raise DatabaseConfigurationError("DATABASE_URL ainda usa o servidor de exemplo 'host'; informe o endereço real do PostgreSQL")
+        try:
+            port = parts.port or 5432
+        except ValueError as error:
+            raise DatabaseConfigurationError("DATABASE_URL tem uma porta inválida") from error
+        local = parts.hostname in ("localhost", "127.0.0.1", "::1")
+        options = dict(
             user=unquote(parts.username or ""),
             password=unquote(parts.password or ""),
             host=parts.hostname,
@@ -60,6 +71,8 @@ def _connect():
             ssl_context=False if local else _ssl_context(parts.hostname),
             timeout=10,
         )
+    try:
+        return pg8000.dbapi.connect(**options)
     except (pg8000.dbapi.InterfaceError, pg8000.dbapi.DatabaseError) as error:
         raise DatabaseUnavailableError("Não foi possível conectar ao PostgreSQL; confira DATABASE_URL, acesso à rede e se o banco está ativo") from error
 

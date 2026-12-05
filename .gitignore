@@ -8,7 +8,7 @@ dist/
 .env*
 !.env.example
 back-end/.certificado-supabase/
-back-end/.wrangler/
+.wrangler/
 back-end/.test-mail/
 back-end/.venv-workers*/
 back-end/python_modules/

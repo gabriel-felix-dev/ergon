@@ -26,11 +26,38 @@ def validate_password(password):
     return password
 
 
+def pbkdf2_sha256(password, salt, rounds):
+    if hasattr(hashlib, 'pbkdf2_hmac'):
+        return hashlib.pbkdf2_hmac('sha256', password.encode(), salt, rounds)
+
+    # Pyodide no Cloudflare Workers não inclui hashlib.pbkdf2_hmac.
+    # WebCrypto implementa o mesmo PBKDF2-HMAC-SHA256 sem mudar os hashes salvos.
+    from js import Array, Object, TextEncoder, Uint8Array, crypto
+    from pyodide.ffi import run_sync
+
+    salt_bytes = Uint8Array.new(len(salt))
+    for index, value in enumerate(salt):
+        salt_bytes[index] = value
+    usages = Array.new()
+    usages.push('deriveBits')
+    key = run_sync(crypto.subtle.importKey(
+        'raw', TextEncoder.new().encode(password), 'PBKDF2', False, usages,
+    ))
+    parameters = Object.new()
+    parameters.name = 'PBKDF2'
+    parameters.salt = salt_bytes
+    parameters.iterations = rounds
+    parameters.hash = 'SHA-256'
+    bits = run_sync(crypto.subtle.deriveBits(parameters, key, 256))
+    result = Uint8Array.new(bits)
+    return bytes(result[index] for index in range(result.length))
+
+
 def password_hash(password):
     validate_password(password)
     salt = secrets.token_bytes(16)
-    rounds = 600_000
-    digest = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, rounds)
+    rounds = 100_000  # Limite de PBKDF2 do WebCrypto no Cloudflare Workers.
+    digest = pbkdf2_sha256(password, salt, rounds)
     return f'pbkdf2_sha256${rounds}${salt.hex()}${digest.hex()}'
 
 
@@ -39,7 +66,11 @@ def verify_password(password, stored):
         algorithm, rounds, salt, digest = stored.split('$')
         if algorithm != 'pbkdf2_sha256' or int(rounds) < 100_000:
             return False
-        actual = hashlib.pbkdf2_hmac('sha256', password.encode(), bytes.fromhex(salt), int(rounds))
+        if int(rounds) > 100_000 and not hasattr(hashlib, 'pbkdf2_hmac'):
+            # Cloudflare WebCrypto não verifica os hashes antigos de 600k.
+            # A conta precisa usar a recuperação de senha uma vez.
+            return False
+        actual = pbkdf2_sha256(password, bytes.fromhex(salt), int(rounds))
         return hmac.compare_digest(actual, bytes.fromhex(digest))
     except (AttributeError, TypeError, ValueError):
         return False

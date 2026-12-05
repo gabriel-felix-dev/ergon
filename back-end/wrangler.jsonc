@@ -4,6 +4,18 @@
   "main": "worker.py",
   "compatibility_date": "2026-11-30",
   "compatibility_flags": ["python_workers"],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "cfa0a9cedb9641e28ced2de6915be05c"
+    }
+  ],
+  "services": [
+    {
+      "binding": "MAILER",
+      "service": "ergon-mailer"
+    }
+  ],
   "secrets": {
     "required": [
       "DATABASE_URL", "JWT_SECRET", "FRONTEND_ORIGIN", "PUBLIC_FRONTEND_URL",

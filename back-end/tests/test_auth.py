@@ -24,6 +24,7 @@ class AuthenticationTests(TestCase):
     def test_password_rules_and_salt(self):
         first = auth.password_hash('Aa1!aaaa')
         second = auth.password_hash('Aa1!aaaa')
+        self.assertEqual(first.split('$')[1], '100000')
         self.assertNotEqual(first, second)
         self.assertTrue(auth.verify_password('Aa1!aaaa', first))
         self.assertFalse(auth.verify_password('senha-errada', first))
@@ -68,16 +69,18 @@ class AuthenticationTests(TestCase):
             MAIL_SERVER='smtp.example.test', MAIL_PORT='587', MAIL_USE_TLS='true',
             MAIL_USERNAME='user', MAIL_PASSWORD='password',
             MAIL_DEFAULT_SENDER='ergon@example.test',
+            MAILER=object(),
         )
         with api_app.app.test_request_context(
             '/api/health', headers={'Origin': env.FRONTEND_ORIGIN},
             environ_overrides={'workers.env': env},
-        ), patch.object(api_app.smtplib, 'SMTP') as smtp:
+        ), patch.object(api_app, 'send_worker_mail') as send_worker_mail:
             self.assertEqual(auth.secret(), env.JWT_SECRET)
             self.assertEqual(db._database_url(), env.DATABASE_URL)
             response = api_app.response_headers(api_app.app.response_class())
             self.assertEqual(response.headers['Access-Control-Allow-Origin'], env.FRONTEND_ORIGIN)
             api_app.send_link('admin@example.test', 'Recuperacao', 'token-123')
-            message = smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
-            self.assertIn('https://ergon-web.pages.dev/?redefinir=token-123', message.get_content())
-            smtp.return_value.__enter__.return_value.starttls.assert_called_once()
+            args = send_worker_mail.call_args.args
+            self.assertIs(args[0], env.MAILER)
+            self.assertEqual(args[1], 'admin@example.test')
+            self.assertIn('https://ergon-web.pages.dev/?redefinir=token-123', args[3])
