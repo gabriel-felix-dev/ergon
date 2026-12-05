@@ -1,8 +1,8 @@
-# Ergon — administração de assistências técnicas
+# Ergon — gestão de assistências técnicas
 
 Para publicar no Supabase, Cloudflare Workers e Cloudflare Pages, siga o [guia de publicação](DEPLOY.md).
 
-Sistema web para Administradores Master e Comum, baseado em `idealizacao-ergon-multi-tenant.md` da branch `documentacao`. O frontend usa React/Vite, a API usa Flask e os dados ficam em PostgreSQL. Esta entrega cobre a **visão dos administradores**; a operação interna de gerentes, técnicos e clientes é uma etapa separada.
+Sistema web multi-tenant baseado em `idealizacao-sistema/idealizacao-ergon-multi-tenant.md` da branch `documentacao`. O frontend usa React/Vite, a API usa Flask e os dados ficam em PostgreSQL. Inclui a administração Ergon e a operação de gerentes, técnicos e clientes. Na tela de login, selecione **Administração Ergon** ou **Assistência (gerente, técnico ou cliente)**.
 
 ## Funcionalidades
 
@@ -10,12 +10,17 @@ Sistema web para Administradores Master e Comum, baseado em `idealizacao-ergon-m
 - Convite de gerente para cadastrar uma assistência, seleção de plano, lista e perfil das assistências, edição e desativação lógica. A desativação é bloqueada se houver cobrança em aberto.
 - Planos de assinatura, emissão idempotente de cobranças mensais, registro ou correção manual do pagamento, painel e exportação CSV.
 - Administrador Master: todas as funções, inclusive convidar, listar, editar e desativar administradores; gerenciar planos; desativar assistências. Administrador Comum: acesso às demais telas, sem essas permissões.
+- Gerentes: clientes, equipe por convite, OSs, solicitações e respostas, peças, dados da assistência e perfil. Técnicos: suas próprias OSs, solicitações e respostas, consulta/edição de peças e perfil.
+- Clientes: primeira senha por email, seleção da assistência quando houver múltiplos vínculos, consulta das próprias OSs e pagamentos, cadastro/edição/desativação dos próprios dispositivos e perfil.
+- Plano Básico (R$ 300): até 1 gerente e 5 técnicos ativos. Premium (R$ 500): funcionários sem limite, fornecedores, receitas, despesas, dashboard, relatórios CSV e chat de consulta. Os preços iniciais são cadastrados pela migração; o Master pode alterá-los.
+- Pagamento de OS concluída com valor calculado pelo servidor, receita automática e proteção contra pagamento duplicado, inclusive em requisições simultâneas. Mudanças de status notificam o cliente por email.
+- Isolamento por assistência na sessão, nas consultas e nas chaves estrangeiras compostas. Recursos do plano e permissões são conferidos pela API a cada acesso.
 
 ## Executar localmente
 
 Requisitos: Python 3.12+, Node.js 22+, PostgreSQL 16+ e um servidor SMTP para convites e recuperação.
 
-1. Crie um **banco vazio** e aplique [`data-base/script/script-ergon.sql`](data-base/script/script-ergon.sql). O esquema substitui o do protótipo anterior; não aplique as migrações antigas.
+1. Em um **banco vazio**, aplique [`data-base/script/script-ergon.sql`](data-base/script/script-ergon.sql) e depois [`data-base/script/migracao-001-multi-tenant.sql`](data-base/script/migracao-001-multi-tenant.sql). Em banco que já contém a área administrativa, faça backup e aplique **somente a migração 001**, uma vez. No Supabase, aplique também [`supabase-hardening.sql`](data-base/script/supabase-hardening.sql). Não recrie as tabelas existentes.
 2. Configure as variáveis de ambiente da API. Exemplo em shell POSIX:
 
    ```sh
@@ -53,17 +58,17 @@ Requisitos: Python 3.12+, Node.js 22+, PostgreSQL 16+ e um servidor SMTP para co
    npm run dev
    ```
 
-   Acesse `http://localhost:5173`. O Vite encaminha `/api` para `http://127.0.0.1:5000`. Após entrar, o Master deve criar um plano antes de convidar a primeira assistência.
+   Acesse `http://localhost:5173`. O Vite encaminha `/api` para `http://127.0.0.1:5000`. A migração cria os planos Básico e Premium. O Master pode revisá-los antes de convidar a primeira assistência. O gerente conclui o convite com CPF, dados comerciais e endereço estruturado; depois entra pela opção **Assistência**.
 
 Para ensaiar sem envio externo, rode `back-end/.venv/bin/python back-end/tests/smtp_capture.py` em outro terminal e mantenha `MAIL_SERVER=127.0.0.1`, `MAIL_PORT=1025`, `MAIL_USE_TLS=false` e sem credenciais de SMTP. Abra `http://127.0.0.1:8025/` para ver os emails recebidos e acessar os links de convite e recuperação.
 
 ## Cobranças automáticas
 
-O comando `back-end/.venv/bin/python back-end/generate_charges.py` é seguro para repetição e gera as cobranças do mês a partir do dia 15. Configure-o em um agendador diário, como cron, para garantir emissão mesmo sem acessos ao sistema. A API também emite as cobranças pendentes quando um administrador acessa Início, Cobranças ou Dashboard depois do dia 15. Cada assistência recebe no máximo uma cobrança por mês; o valor é copiado do plano no momento da emissão. A confirmação do pagamento é manual: o sistema não processa transações financeiras.
+O Worker inclui um Cron Trigger diário às 12h UTC (9h de Brasília), que gera as cobranças do mês a partir do dia 15 sem depender de acessos ao sistema. O handler encaminha uma chamada WSGI interna autenticada, usando os mesmos bindings do banco. A emissão também continua disponível pela API e pelo comando `back-end/.venv/bin/python back-end/generate_charges.py`. Cada assistência recebe no máximo uma cobrança por mês; o valor é copiado do plano no momento da emissão. A confirmação do pagamento é manual: o sistema não processa transações financeiras. O agendamento precisa ser publicado e conferido no painel Cloudflare antes do uso em produção.
 
 ## Verificação
 
-Para executar o teste de integração, crie um banco descartável chamado `ergon_admin_test`, aplique o esquema nele e use `DATABASE_URL` apontando **somente para esse banco**:
+Para a integração administrativa, use um banco descartável chamado `ergon_admin_test`; para a operação, use um PostgreSQL **local** chamado `ergon_tenant_test`. Aplique o esquema base e a migração 001 em ambos. O teste operacional recusa hosts remotos. Os testes limpam as tabelas dos bancos de teste:
 
 ```sh
 JWT_SECRET='segredo-local-com-mais-de-trinta-e-dois-caracteres' \
@@ -71,11 +76,20 @@ DATABASE_URL='postgresql://usuario:senha@localhost:5432/ergon_admin_test' \
 back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_admin_system.py' -v
 
 back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_auth.py' -v
+back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_chatbot.py' -v
+# Defina DATABASE_URL para o PostgreSQL LOCAL ergon_tenant_test antes de executar:
+back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_tenant_system.py' -v
 cd front-end && npm run build
 ```
 
-O teste de integração limpa as tabelas **do banco de teste** no início. Para validação completa da interface e do envio externo, configure SMTP e faça a jornada no navegador.
+O roteiro de navegador está em `front-end/tests/tenant-flow.cjs`. Ele usa `back-end/tests/serve_local_ui.py`, que só inicia com `ergon_tenant_test` local e substitui o SMTP por captura em memória. Inicie esse servidor na pasta `back-end` com `PYTHONPATH=.` e as variáveis do banco de teste; no Vite, defina `ERGON_DEV_API_TARGET=http://127.0.0.1:5011` e use a porta 5176. Execute o roteiro com Playwright disponível no Node (`PLAYWRIGHT_MODULE` pode apontar para `playwright/test`; `CHROME_PATH` seleciona o Chrome instalado). A captura `/_test/emails` existe somente nesse servidor de testes, ausente do pacote do Worker.
+
+Para validar o envio real, ensaie convites, recuperação e atualização de OS no ambiente de homologação com SMTP configurado. O empacotamento sem publicação é `uv run pywrangler deploy --dry-run --secrets-file .env.production`, dentro de `back-end`. O build prepara `.wrangler/runtime` com os módulos da API; ambientes virtuais, scripts privados e testes ficam fora do pacote.
 
 ## Decisões desta entrega
 
-Como a idealização não define a estrutura dos planos, o Master informa nome e valor mensal. Convites são de uso único e não têm vencimento temporal; novo envio invalida o anterior. Links de recuperação expiram em 30 minutos. A alteração de plano afeta cobranças futuras; as já geradas preservam valor e plano. O primeiro Master é criado por comando local, sem cadastro público. Uma assistência pode ser desativada só quando todas as suas cobranças estiverem pagas. O último Master ativo não pode ser desativado ou rebaixado.
+Convites administrativos mantêm seu comportamento anterior, sem vencimento temporal. Convites operacionais expiram em 24 horas; links de primeira senha, recuperação e confirmação de novo email de cliente expiram em 30 minutos. Todos são de uso único. O cliente usa uma conta por email, com dados e permissões separados em cada assistência; confirmar um novo email transfere somente o vínculo da assistência selecionada. A alteração de plano afeta cobranças futuras; as já geradas preservam valor e plano. O downgrade para Básico é recusado quando a equipe excede os limites. O primeiro Master é criado por comando local; o último Master e o último gerente ativo são protegidos contra desativação/rebaixamento.
+
+Os status das OSs são: Em aberto, Em andamento, Aguardando peças, Aguardando pagamento, Concluída, Cancelada e Paga. Solicitações usam Em aberto, Em andamento, Concluída e Cancelada. Cada OS reserva uma unidade da peça escolhida; trocar/remover a peça ou cancelar a OS ajusta o estoque na mesma transação. Pagamentos e receitas originados de OS paga são preservados para impedir divergências financeiras.
+
+O chat Premium responde consultas sobre OSs, solicitações e estoque. Gerentes também consultam o financeiro. Sem chave externa, usa consultas determinísticas. Para habilitar IA generativa, configure `CHATBOT_API_KEY` e `CHATBOT_MODEL` como segredos da API. O adaptador usa a API Responses da OpenAI, recebe somente um resumo autorizado e não oferece ações de escrita. A chamada real ao provedor precisa ser validada com a conta configurada. Veja o [guia de publicação](DEPLOY.md).

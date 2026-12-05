@@ -1,6 +1,6 @@
-# Escopo atual do Ergon: visão dos administradores
+# Escopo atual do Ergon: administração e operação multi-tenant
 
-Atualizado em 29/11/2026 por solicitação do responsável. Esta etapa substitui o protótipo local anterior focado na operação da assistência. A referência funcional é `idealizacao-sistema/idealizacao-ergon-multi-tenant.md` na branch `documentacao`; as regras técnicas e de banco desta pasta continuam aplicáveis.
+Atualizado em 05/12/2026 por solicitação do responsável para implementar a idealização da branch `documentacao`. A referência funcional é `idealizacao-sistema/idealizacao-ergon-multi-tenant.md`; as regras técnicas e de banco desta pasta continuam aplicáveis. As fases operacionais passam a integrar a entrega atual.
 
 ## Entrega atual
 
@@ -10,19 +10,27 @@ Atualizado em 29/11/2026 por solicitação do responsável. Esta etapa substitui
 - Gestão de assistências, cobrança mensal, pagamentos registrados manualmente, dashboard e relatórios CSV.
 - Permissões específicas: Master gerencia administradores e planos e desativa assistências; Comum não acessa essas operações. Ambos podem convidar assistências, ver indicadores e gerenciar cobranças.
 - Desativação lógica de assistências e administradores, preservando histórico. Bloqueio de desativação de assistência com cobrança em aberto.
+- Áreas de gerente, técnico e cliente, com autenticação por email/senha e contexto de uma assistência por sessão.
+- Clientes e dispositivos, equipe por convite, OSs com responsável, solicitações e respostas, peças e registro manual do pagamento de OS concluída com receita automática.
+- Básico: R$ 300, 1 gerente e 5 técnicos ativos. Premium: R$ 500, funcionários sem limite, fornecedores, receitas, despesas, análises e relatórios.
+- Chat Premium para informar gerentes e técnicos sobre os dados autorizados da assistência, conforme esclarecimento do responsável nesta solicitação. O técnico não consulta dados financeiros gerais.
 
 ## Limites desta etapa
 
-Gerentes, técnicos e clientes são citados no documento de idealização como usuários do lado da assistência. O cadastro inicial do gerente existe nesta entrega, mas as telas operacionais desses três perfis não estão incluídas na área administrativa.
+Não há processamento bancário: pagamentos continuam sendo registros manuais. O chat consulta informações, sem executar alterações. IA generativa depende de um provedor configurado; consultas diretas funcionam sem ele. Publicação e migração em produção seguem o roteiro de `DEPLOY.md` e não ocorrem automaticamente ao editar o código.
 
 ## Decisões de implementação
 
 - Planos têm nome e valor mensal configurados por Master. A cobrança copia o valor do plano no momento da emissão. Alterações de plano afetam apenas emissões futuras.
 - O primeiro Master é criado por comando local com dados em variáveis de ambiente. Não existe registro público de administrador.
-- Convites são de uso único e sem prazo de expiração; reenvio invalida o anterior. Recuperação de senha tem prazo de 30 minutos e uso único.
-- A emissão idempotente ocorre a partir do dia 15, ao acessar as telas administrativas e por comando que deve ser agendado diariamente para funcionamento independente de acessos.
+- Convites administrativos mantêm uso único sem vencimento. Convites operacionais têm prazo de 24 horas; recuperação, primeira senha e confirmação de email de cliente têm prazo de 30 minutos. Reenvio invalida o convite anterior.
+- A emissão idempotente ocorre a partir do dia 15 pelo Cron Trigger diário do Worker, ao acessar as telas administrativas ou por comando local.
 - A equipe registra a quitação manualmente; o Ergon não processa pagamentos.
+- Dados pessoais do cliente são separados por vínculo; a conta de acesso é identificada pelo email. Trocar o email requer confirmação no novo endereço e altera somente o vínculo selecionado.
+- A troca para Básico exige que a equipe já respeite seus limites. O último gerente ativo não pode ser desativado ou rebaixado.
+- A OS reserva uma unidade da peça selecionada; troca, remoção ou cancelamento ajustam o estoque. Pagamentos e receitas de OS paga são preservados.
+- A adaptação conserva MVC: React apresenta as telas, as rotas Flask coordenam HTTP/JSON e os serviços concentram regras e SQL transacional. Não foi acrescentado um framework novo.
 
 ## Validação
 
-A jornada de integração usa um PostgreSQL descartável e simula o envio de email para verificar convites, permissões, cobrança, desativação e recuperação. A compilação React verifica a sintaxe da interface. A validação manual de navegador e SMTP real depende da configuração do ambiente de demonstração.
+A validação usa PostgreSQL local descartável, envio de email simulado, roteiro por navegador e empacotamento do Worker sem publicação. Resultados e limites da verificação ficam em `VERSION.md`.

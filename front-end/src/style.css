@@ -6,6 +6,11 @@
   font-synthesis:none
 }
 
+.billing-actions { justify-content:center !important }
+.period-arrow { min-width:38px; padding:7px 12px; font-size:1.15rem }
+.sidebar .brand-button + nav { margin-top:36px }
+.nav-icon svg { display:block }
+
 * {
   box-sizing:border-box
 }

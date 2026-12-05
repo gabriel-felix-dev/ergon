@@ -1,0 +1,613 @@
+"""Operação das assistências. Toda consulta aplica o tenant validado na sessão."""
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+import re
+
+import auth
+from db import all_rows, execute, one, transaction
+from services import RuleError, amount, email_value, positive_id, required
+import tenant_auth
+
+OS_STATUS = ('Em aberto', 'Em andamento', 'Aguardando peças', 'Aguardando pagamento', 'Concluída', 'Cancelada', 'Paga')
+CLOSED = ('Concluída', 'Cancelada', 'Paga')
+REQUEST_STATUS = ('Em aberto', 'Em andamento', 'Concluída', 'Cancelada')
+RESOURCES = {
+    'clientes': ('ClienteAssistencia', ('Nome', 'Celular')),
+    'dispositivos': ('Dispositivo', ('IdCliente', 'Marca', 'Modelo', 'Tipo')),
+    'usuarios': ('GerenteAssistencia', ('Nome', 'Email', 'Celular', 'Tipo', 'Cpf')),
+    'pecas': ('Peca', ('Nome', 'Marca', 'Modelo', 'Quantidade', 'IdFornecedor')),
+    'fornecedores': ('Fornecedor', ('Nome', 'Email', 'Telefone')),
+    'receitas': ('Lancamento', ('Nome', 'Descricao', 'Valor', 'Data')),
+    'despesas': ('Lancamento', ('Nome', 'Descricao', 'Valor', 'Data')),
+    'os': ('OrdemServico', ('IdCliente', 'IdDispositivo', 'IdResponsavel', 'Diagnostico', 'ValorMaoObra', 'ValorPeca', 'DataRecebimento', 'DataPrevista', 'IdPeca', 'Status')),
+    'solicitacoes': ('Solicitacao', ('Assunto', 'Descricao', 'DescricaoPeca', 'IdDestinatario', 'Status')),
+}
+
+
+def manager(user):
+    if user['tipo'] != 'Gerente':
+        raise RuleError('Ação restrita a Gerente', 403)
+
+
+def premium(user):
+    if user['categoria'] != 'Premium':
+        raise RuleError('Recurso disponível somente no plano Premium', 403)
+
+
+def authorize(user, resource, write=False):
+    if resource not in RESOURCES:
+        raise RuleError('Recurso não encontrado', 404)
+    role = user['tipo']
+    if role == 'Cliente' and resource not in ('os', 'dispositivos'):
+        raise RuleError('Acesso não permitido', 403)
+    if role == 'Cliente' and write and resource == 'os':
+        raise RuleError('Clientes podem apenas consultar ordens de serviço', 403)
+    if resource in ('usuarios', 'clientes', 'fornecedores', 'receitas', 'despesas'):
+        manager(user)
+    if resource in ('fornecedores', 'receitas', 'despesas'):
+        premium(user)
+
+
+def scope(user, resource):
+    clauses = ['r."IdAssistenciaTecnica" = %s']
+    args = [user['assistenciaId']]
+    if resource == 'usuarios':
+        clauses.append('r."Id" <> %s'); args.append(user['id'])
+    if resource in ('os', 'dispositivos') and user['tipo'] == 'Cliente':
+        clauses.append('r."IdCliente" IN (SELECT "Id" FROM public."ClienteAssistencia" WHERE "IdConta"=%s AND "IdAssistenciaTecnica"=%s AND "Ativo")')
+        args.extend([user['id'], user['assistenciaId']])
+    if resource == 'os' and user['tipo'] == 'Tecnico':
+        clauses.append('r."IdResponsavel"=%s'); args.append(user['id'])
+    if resource == 'solicitacoes' and user['tipo'] == 'Tecnico':
+        clauses.append('(r."IdAutor"=%s OR r."IdDestinatario"=%s)'); args.extend([user['id'], user['id']])
+    if resource in ('receitas', 'despesas'):
+        clauses.append('r."Tipo"=%s'); args.append('Receita' if resource == 'receitas' else 'Despesa')
+    return ' AND '.join(clauses), args
+
+
+def record(c, user, resource, record_id, lock=False):
+    table = RESOURCES[resource][0]
+    where, args = scope(user, resource)
+    row = one(c, f'''SELECT r.* FROM public."{table}" r WHERE {where} AND r."Id"=%s''' + (' FOR UPDATE' if lock else ''), (*args, record_id))
+    if not row:
+        raise RuleError('Registro não encontrado', 404)
+    return row
+
+
+def lock_tenant(c, user):
+    # Operações de tenants coexistem; mudanças globais de plano aguardam sua conclusão.
+    execute(c, 'SELECT pg_advisory_xact_lock_shared(79132001)')
+    if not one(c, '''SELECT "Id" FROM public."AssistenciaTecnica" WHERE "Id"=%s AND "Ativo" FOR UPDATE''', (user['assistenciaId'],)):
+        raise RuleError('Assistência inativa', 403)
+    plan = one(c, '''SELECT p."Categoria" FROM public."PlanoAssinatura" p JOIN public."AssistenciaTecnica" a
+        ON a."IdPlanoAssinatura"=p."Id" WHERE a."Id"=%s''', (user['assistenciaId'],))
+    user['categoria'] = plan['Categoria']
+
+
+def reference(c, user, table, value):
+    record_id = positive_id(value)
+    if not one(c, f'''SELECT "Id" FROM public."{table}" WHERE "Id"=%s AND "IdAssistenciaTecnica"=%s AND "Ativo"''', (record_id, user['assistenciaId'])):
+        raise RuleError('Relacionamento inválido ou inativo')
+    return record_id
+
+
+def validate_date(value):
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    try:
+        return date.fromisoformat(value)
+    except (ValueError, TypeError):
+        raise RuleError('Data inválida') from None
+
+
+def cpf(value):
+    value = re.sub(r'\D', '', value or '')
+    if len(value) != 11 or len(set(value)) == 1:
+        raise RuleError('CPF inválido')
+    for length in (9, 10):
+        digit = (sum(int(value[i]) * (length + 1 - i) for i in range(length)) * 10 % 11) % 10
+        if digit != int(value[length]):
+            raise RuleError('CPF inválido')
+    return value
+
+
+def employee_limit(c, user, role, exclude=None):
+    if role not in ('Gerente', 'Tecnico'):
+        raise RuleError('Tipo de funcionário inválido')
+    if user['categoria'] == 'Premium':
+        return
+    count = one(c, '''SELECT COUNT(*) AS n FROM public."GerenteAssistencia" WHERE "IdAssistenciaTecnica"=%s
+        AND "Ativo" AND "Tipo"=%s AND (%s::integer IS NULL OR "Id"<>%s)''', (user['assistenciaId'], role, exclude, exclude))['n']
+    if count >= (1 if role == 'Gerente' else 5):
+        raise RuleError('Plano Básico permite 1 gerente e 5 técnicos ativos', 409)
+
+
+def protect_employee(c, user, row, removing=False, new_role=None):
+    tenant = user['assistenciaId']
+    if row['Tipo'] == 'Gerente' and (removing or new_role != 'Gerente') and row['Ativo']:
+        other = one(c, '''SELECT COUNT(*) AS n FROM public."GerenteAssistencia" WHERE "IdAssistenciaTecnica"=%s
+            AND "Tipo"='Gerente' AND "Ativo" AND "Id"<>%s''', (tenant, row['Id']))['n']
+        if other == 0:
+            raise RuleError('A assistência deve manter pelo menos um gerente ativo', 409)
+    if removing:
+        pending = one(c, '''SELECT "Id" FROM public."Solicitacao" WHERE "IdAssistenciaTecnica"=%s AND "Ativo"
+            AND ("IdAutor"=%s OR "IdDestinatario"=%s) AND "Status" NOT IN ('Concluída','Cancelada') LIMIT 1''', (tenant, row['Id'], row['Id']))
+        if pending:
+            raise RuleError('Há solicitações pendentes deste usuário', 409)
+        if row['Tipo'] == 'Tecnico' and one(c, '''SELECT "Id" FROM public."OrdemServico" WHERE "IdAssistenciaTecnica"=%s
+            AND "IdResponsavel"=%s AND "Ativo" AND "Status" NOT IN ('Concluída','Cancelada','Paga') LIMIT 1''', (tenant, row['Id'])):
+            raise RuleError('Há ordens de serviço pendentes deste técnico', 409)
+
+
+def clean(row):
+    return {k: v for k, v in row.items() if k not in ('SenhaHash', 'VersaoSessao')}
+
+
+def listing(user, resource, filters):
+    authorize(user, resource)
+    table = RESOURCES[resource][0]
+    where, args = scope(user, resource)
+    active = filters.get('ativo', 'ativos')
+    if active not in ('ativos', 'inativos', 'todos'):
+        raise RuleError('Filtro de situação inválido')
+    if active != 'todos':
+        where += ' AND r."Ativo"=%s'; args.append(active == 'ativos')
+    status = filters.get('status', 'abertas')
+    if resource in ('os', 'solicitacoes'):
+        if status == 'abertas':
+            where += ' AND r."Status" NOT IN (\'Concluída\',\'Cancelada\',\'Paga\')'
+        elif status != 'todos':
+            if status not in (OS_STATUS if resource == 'os' else REQUEST_STATUS):
+                raise RuleError('Status inválido')
+            where += ' AND r."Status"=%s'; args.append(status)
+    if resource == 'os' and filters.get('responsavel'):
+        where += ' AND r."IdResponsavel"=%s'; args.append(positive_id(filters['responsavel']))
+    if resource == 'solicitacoes' and filters.get('usuario'):
+        where += ' AND (r."IdAutor"=%s OR r."IdDestinatario"=%s)'
+        args.extend([positive_id(filters['usuario'])] * 2)
+    if resource == 'usuarios' and filters.get('tipo', 'todos') != 'todos':
+        where += ' AND r."Tipo"=%s'; args.append(filters['tipo'])
+    if resource == 'dispositivos' and filters.get('cliente'):
+        where += ' AND r."IdCliente"=%s'; args.append(positive_id(filters['cliente']))
+    if resource in ('receitas', 'despesas'):
+        now = datetime.now(ZoneInfo('America/Sao_Paulo'))
+        try:
+            month, year = int(filters.get('mes', now.month)), int(filters.get('ano', now.year))
+            start = date(year, month, 1)
+            end = date(year + (month == 12), month % 12 + 1, 1)
+        except (ValueError, TypeError):
+            raise RuleError('Período inválido') from None
+        where += ' AND r."Data">=%s AND r."Data"<%s'; args.extend([start, end])
+    with transaction() as c:
+        rows = all_rows(c, f'''SELECT r.* FROM public."{table}" r WHERE {where} ORDER BY r."Id" DESC''', args)
+        for row in rows:
+            if resource == 'clientes':
+                row['Email'] = one(c, 'SELECT "Email" FROM public."ClienteConta" WHERE "Id"=%s', (row['IdConta'],))['Email']
+        return [clean(r) for r in rows]
+
+
+def detail(user, resource, record_id):
+    authorize(user, resource)
+    with transaction() as c:
+        row = record(c, user, resource, record_id)
+        if resource == 'clientes':
+            row['Email'] = one(c, '''SELECT "Email" FROM public."ClienteConta" WHERE "Id"=%s''', (row['IdConta'],))['Email']
+        if resource == 'solicitacoes':
+            row['Respostas'] = all_rows(c, '''SELECT r."Id", r."IdAutor", u."Nome" AS "Autor", r."Mensagem", r."CriadoEm"
+                FROM public."RespostaSolicitacao" r JOIN public."GerenteAssistencia" u ON u."Id"=r."IdAutor"
+                WHERE r."IdAssistenciaTecnica"=%s AND r."IdSolicitacao"=%s ORDER BY r."Id"''', (user['assistenciaId'], record_id))
+        if resource == 'os':
+            row['Cliente'] = clean(one(c, '''SELECT "Nome", "Celular" FROM public."ClienteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], row['IdCliente'])))
+            row['Dispositivo'] = one(c, '''SELECT "Marca", "Modelo", "Tipo" FROM public."Dispositivo" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], row['IdDispositivo']))
+            row['Pagamento'] = one(c, '''SELECT "Data", "Forma", "Valor" FROM public."PagamentoOS" WHERE "IdAssistenciaTecnica"=%s AND "IdOrdemServico"=%s''', (user['assistenciaId'], record_id))
+        return clean(row)
+
+
+def values(c, user, resource, data, old=None):
+    fields = RESOURCES[resource][1]
+    out = {}
+    optional = ('Descricao', 'DescricaoPeca', 'Cpf')
+    for field in fields:
+        value = data.get(field, old.get(field) if old else None)
+        if field in ('IdPeca', 'IdFornecedor', 'IdDestinatario') and not value:
+            out[field] = None
+        elif field.startswith('Id'):
+            out[field] = positive_id(value, field)
+        elif field in ('Valor', 'ValorMaoObra', 'ValorPeca'):
+            out[field] = amount(value)
+        elif field in ('Data', 'DataRecebimento', 'DataPrevista'):
+            out[field] = validate_date(value)
+        elif field == 'Quantidade':
+            if isinstance(value, bool) or not re.fullmatch(r'\d+', str(value)):
+                raise RuleError('Quantidade deve ser um inteiro não negativo')
+            out[field] = int(value)
+        elif field in optional and (field != 'Descricao' or resource in ('receitas','despesas')):
+            out[field] = str(value or '').strip()[:4000]
+        elif field == 'Status':
+            out[field] = value or 'Em aberto'
+        else:
+            out[field] = required({field: value}, field, 4000 if field in ('Diagnostico', 'Descricao') else 255)
+    if 'Email' in out:
+        out['Email'] = email_value({'email': out['Email']})
+    if resource == 'usuarios':
+        employee_limit(c, user, out['Tipo'], old['Id'])
+        protect_employee(c, user, old, new_role=out['Tipo'])
+        if out['Tipo'] == 'Gerente':
+            out['Cpf'] = cpf(out['Cpf'])
+    if resource == 'pecas' and out['IdFornecedor']:
+        premium(user)
+        reference(c, user, 'Fornecedor', out['IdFornecedor'])
+    if resource == 'dispositivos':
+        reference(c, user, 'ClienteAssistencia', out['IdCliente'])
+        if user['tipo'] == 'Cliente':
+            own = one(c, '''SELECT "Id" FROM public."ClienteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "IdConta"=%s AND "Ativo"''', (user['assistenciaId'], user['id']))
+            if not own or own['Id'] != out['IdCliente']:
+                raise RuleError('Cliente inválido', 403)
+        if old and old['IdCliente'] != out['IdCliente']:
+            raise RuleError('Não é possível transferir um dispositivo entre clientes')
+    if resource == 'solicitacoes':
+        if out['Status'] not in REQUEST_STATUS:
+            raise RuleError('Status inválido')
+        if out['IdDestinatario']:
+            reference(c, user, 'GerenteAssistencia', out['IdDestinatario'])
+        if user['tipo'] == 'Tecnico' and out['IdDestinatario']:
+            raise RuleError('Técnicos enviam solicitações aos gerentes')
+        if old and user['tipo'] == 'Tecnico' and old['IdAutor'] != user['id']:
+            raise RuleError('Responda à solicitação recebida para interagir', 403)
+    if resource == 'os':
+        if out['Status'] not in OS_STATUS or (out['Status'] == 'Paga' and (not old or old['Status'] != 'Paga')):
+            raise RuleError('Use a opção de pagamento para marcar a OS como paga')
+        if old and old['Status'] == 'Paga':
+            raise RuleError('OS paga não pode ser alterada', 409)
+        reference(c, user, 'ClienteAssistencia', out['IdCliente'])
+        reference(c, user, 'Dispositivo', out['IdDispositivo'])
+        if not one(c, '''SELECT "Id" FROM public."Dispositivo" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s AND "IdCliente"=%s''', (user['assistenciaId'], out['IdDispositivo'], out['IdCliente'])):
+            raise RuleError('O dispositivo deve pertencer ao cliente selecionado')
+        reference(c, user, 'GerenteAssistencia', out['IdResponsavel'])
+        if user['tipo'] == 'Tecnico' and out['IdResponsavel'] != user['id']:
+            raise RuleError('Técnicos só podem assumir suas próprias OSs', 403)
+        if out['DataPrevista'] < out['DataRecebimento']:
+            raise RuleError('Previsão deve ser posterior ou igual ao recebimento')
+        before = old.get('IdPeca') if old and old['Status'] != 'Cancelada' else None
+        after = out['IdPeca'] if out['Status'] != 'Cancelada' else None
+        reserve_piece(c, user, before, after)
+    return out
+
+
+def reserve_piece(c, user, before, after):
+    if before == after:
+        return
+    if after:
+        piece = one(c, '''SELECT "Quantidade" FROM public."Peca" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s AND "Ativo" FOR UPDATE''', (user['assistenciaId'], after))
+        if not piece or piece['Quantidade'] < 1:
+            raise RuleError('Peça indisponível em estoque', 409)
+        execute(c, '''UPDATE public."Peca" SET "Quantidade"="Quantidade"-1 WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], after))
+    if before:
+        execute(c, '''UPDATE public."Peca" SET "Quantidade"="Quantidade"+1 WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], before))
+
+
+def create_client(c, user, data, send_link):
+    email = email_value(data)
+    if email != email_value(data, 'confirmacaoEmail'):
+        raise RuleError('Os emails do cliente não conferem')
+    account = one(c, '''INSERT INTO public."ClienteConta" ("Email") VALUES (%s)
+        ON CONFLICT (LOWER("Email")) DO UPDATE SET "Email"=EXCLUDED."Email" RETURNING "Id", "SenhaHash"''', (email,))
+    existing = one(c, '''SELECT "Id" FROM public."ClienteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "IdConta"=%s''', (user['assistenciaId'], account['Id']))
+    if existing:
+        raise RuleError('Cliente já cadastrado nesta assistência. Selecione o cadastro existente.', 409)
+    row = one(c, '''INSERT INTO public."ClienteAssistencia" ("IdAssistenciaTecnica","IdConta","Nome","Celular")
+        VALUES (%s,%s,%s,%s) RETURNING *''', (user['assistenciaId'], account['Id'], required(data, 'nome', 150), required(data, 'celular', 30)))
+    if not account['SenhaHash']:
+        tenant_auth.issue_token(c, email, 'Cliente', 'PrimeiraSenha', send_link, user['assistenciaId'], account['Id'])
+    return row
+
+
+def save(user, resource, data, record_id=None, send_link=None, send_message=None):
+    authorize(user, resource, write=True)
+    table = RESOURCES[resource][0]
+    pending_links = []
+    queue_link = lambda *args: pending_links.append(args)
+    with transaction() as c:
+        lock_tenant(c, user)
+        authorize(user, resource, write=True)
+        old = record(c, user, resource, record_id, lock=True) if record_id else None
+        if old and not old['Ativo']:
+            raise RuleError('Registro inativo não pode ser alterado', 409)
+        if resource == 'usuarios' and not old:
+            raise RuleError('Use um convite para cadastrar funcionários')
+        if resource == 'pecas' and not old:
+            manager(user)
+        if resource in ('receitas', 'despesas') and old and old['IdOrdemServico']:
+            raise RuleError('Receitas de OS são preservadas junto ao pagamento', 409)
+        if resource == 'clientes' and not old:
+            result = clean(create_client(c, user, data, queue_link))
+            for args in pending_links:
+                send_link(*args)
+            return result
+        if resource == 'os' and not old:
+            data = dict(data)
+            if not data.get('IdCliente'):
+                client = create_client(c, user, data.get('cliente', {}), queue_link)
+                data['IdCliente'] = client['Id']
+            if not data.get('IdDispositivo'):
+                device = data.get('dispositivo', {})
+                reference(c, user, 'ClienteAssistencia', data['IdCliente'])
+                device_row = one(c, '''INSERT INTO public."Dispositivo" ("IdAssistenciaTecnica","IdCliente","Marca","Modelo","Tipo")
+                    VALUES (%s,%s,%s,%s,%s) RETURNING "Id"''', (user['assistenciaId'], data['IdCliente'], required(device, 'marca'), required(device, 'modelo'), required(device, 'tipo')))
+                data['IdDispositivo'] = device_row['Id']
+            if user['tipo'] == 'Tecnico':
+                data['IdResponsavel'] = user['id']
+        out = values(c, user, resource, data, old)
+        if resource == 'clientes' and old and data.get('Email'):
+            initiate_email_change(c, user, old, data['Email'], send_link)
+        if old:
+            assignments = ', '.join(f'"{k}"=%s' for k in out)
+            row = one(c, f'''UPDATE public."{table}" SET {assignments} WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s RETURNING *''', (*out.values(), user['assistenciaId'], record_id))
+            if resource == 'usuarios' and (old['Email'] != row['Email'] or old['Tipo'] != row['Tipo']):
+                execute(c, '''UPDATE public."GerenteAssistencia" SET "VersaoSessao"="VersaoSessao"+1 WHERE "Id"=%s AND "IdAssistenciaTecnica"=%s''', (record_id, user['assistenciaId']))
+        else:
+            out['IdAssistenciaTecnica'] = user['assistenciaId']
+            if resource in ('receitas', 'despesas'):
+                out['Tipo'] = 'Receita' if resource == 'receitas' else 'Despesa'
+            if resource == 'solicitacoes':
+                out['IdAutor'] = user['id']
+            fields = ','.join(f'"{k}"' for k in out)
+            placeholders = ','.join('%s' for _ in out)
+            row = one(c, f'''INSERT INTO public."{table}" ({fields}) VALUES ({placeholders}) RETURNING *''', tuple(out.values()))
+        if resource == 'os' and old and old['Status'] != row['Status']:
+            email = one(c, '''SELECT a."Email" FROM public."ClienteConta" a JOIN public."ClienteAssistencia" v ON v."IdConta"=a."Id"
+                WHERE v."IdAssistenciaTecnica"=%s AND v."Id"=%s''', (user['assistenciaId'], row['IdCliente']))['Email']
+            send_message(email, 'Atualização da ordem de serviço — Ergon', f'OS #{row["Id"]}: status atualizado para {row["Status"]}. Acesse a área do cliente para acompanhar.')
+        # O link só é enviado depois de cliente, dispositivo e OS terem sido validados e inseridos.
+        for args in pending_links:
+            send_link(*args)
+        return clean(row)
+
+
+def deactivate(user, resource, record_id):
+    authorize(user, resource, write=True)
+    if resource == 'pecas':
+        manager(user)
+    with transaction() as c:
+        lock_tenant(c, user)
+        authorize(user, resource, write=True)
+        row = record(c, user, resource, record_id, lock=True)
+        if resource == 'usuarios':
+            protect_employee(c, user, row, removing=True)
+        if resource == 'os' and row['Status'] not in CLOSED:
+            raise RuleError('Conclua ou cancele a OS antes de desativar', 409)
+        if resource == 'solicitacoes' and row['Status'] not in ('Concluída', 'Cancelada'):
+            raise RuleError('Conclua ou cancele a solicitação antes de desativar', 409)
+        if resource == 'solicitacoes' and user['tipo'] == 'Tecnico' and row['IdAutor'] != user['id']:
+            raise RuleError('Somente o autor pode desativar esta solicitação', 403)
+        if resource in ('clientes', 'dispositivos'):
+            column = 'IdCliente' if resource == 'clientes' else 'IdDispositivo'
+            if one(c, f'''SELECT "Id" FROM public."OrdemServico" WHERE "IdAssistenciaTecnica"=%s AND "{column}"=%s
+                AND "Ativo" AND "Status" NOT IN ('Concluída','Cancelada','Paga') LIMIT 1''', (user['assistenciaId'], record_id)):
+                raise RuleError('Há OSs pendentes vinculadas ao registro', 409)
+        if resource in ('receitas', 'despesas') and row['IdOrdemServico']:
+            raise RuleError('Receita de pagamento de OS não pode ser desativada', 409)
+        if resource == 'pecas' and one(c, '''SELECT "Id" FROM public."OrdemServico" WHERE "IdAssistenciaTecnica"=%s
+            AND "IdPeca"=%s AND "Ativo" AND "Status" NOT IN ('Concluída','Cancelada','Paga') LIMIT 1''', (user['assistenciaId'], record_id)):
+            raise RuleError('Peça vinculada a uma OS pendente', 409)
+        table = RESOURCES[resource][0]
+        execute(c, f'''UPDATE public."{table}" SET "Ativo"=FALSE WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], record_id))
+    return {'mensagem': 'Registro desativado'}
+
+
+def pay(user, order_id, data, send_message):
+    authorize(user, 'os', write=True)
+    payment_date = validate_date(data.get('data'))
+    form = required(data, 'forma')
+    if form not in ('Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Transferência'):
+        raise RuleError('Forma de pagamento inválida')
+    with transaction() as c:
+        lock_tenant(c, user)
+        row = record(c, user, 'os', order_id, lock=True)
+        if not row['Ativo'] or row['Status'] != 'Concluída':
+            raise RuleError('Pagamento permitido somente para OS ativa e concluída', 409)
+        if payment_date < row['DataRecebimento']:
+            raise RuleError('Pagamento não pode ser anterior ao recebimento')
+        total = row['ValorMaoObra'] + row['ValorPeca']
+        one(c, '''INSERT INTO public."PagamentoOS" ("IdAssistenciaTecnica","IdOrdemServico","Data","Forma","Valor")
+            VALUES (%s,%s,%s,%s,%s) RETURNING "Id"''', (user['assistenciaId'], order_id, payment_date, form, total))
+        execute(c, '''INSERT INTO public."Lancamento" ("IdAssistenciaTecnica","Tipo","Nome","Valor","Data","IdOrdemServico")
+            VALUES (%s,'Receita',%s,%s,%s,%s)''', (user['assistenciaId'], f'Pagamento OS #{order_id}', total, payment_date, order_id))
+        execute(c, '''UPDATE public."OrdemServico" SET "Status"='Paga' WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], order_id))
+        email = one(c, '''SELECT a."Email" FROM public."ClienteConta" a JOIN public."ClienteAssistencia" v ON v."IdConta"=a."Id"
+            WHERE v."IdAssistenciaTecnica"=%s AND v."Id"=%s''', (user['assistenciaId'], row['IdCliente']))['Email']
+        send_message(email, 'Pagamento registrado — Ergon', f'OS #{order_id}: status atualizado para Paga.')
+    return {'mensagem': 'Pagamento registrado e receita gerada'}
+
+
+def reply(user, request_id, data):
+    authorize(user, 'solicitacoes', write=True)
+    message = required(data, 'mensagem', 4000)
+    with transaction() as c:
+        lock_tenant(c, user)
+        row = record(c, user, 'solicitacoes', request_id, lock=True)
+        if not row['Ativo'] or row['Status'] in ('Concluída','Cancelada'):
+            raise RuleError('Solicitação encerrada', 409)
+        execute(c, '''INSERT INTO public."RespostaSolicitacao" ("IdAssistenciaTecnica","IdSolicitacao","IdAutor","Mensagem")
+            VALUES (%s,%s,%s,%s)''', (user['assistenciaId'], request_id, user['id'], message))
+    return {'mensagem': 'Resposta enviada'}
+
+
+def invite(user, data, send_mail):
+    manager(user)
+    email, role = email_value(data), required(data, 'tipo')
+    with transaction() as c:
+        lock_tenant(c, user)
+        employee_limit(c, user, role)
+        if one(c, '''SELECT "Id" FROM public."GerenteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND LOWER("Email")=%s''', (user['assistenciaId'], email)):
+            raise RuleError('Email já cadastrado nesta assistência', 409)
+        tenant_auth.issue_token(c, email, role, 'Convite', send_mail, user['assistenciaId'])
+    return {'mensagem': 'Convite enviado'}
+
+
+def accept_invite(token, data):
+    email = email_value(data)
+    if email != email_value(data, 'confirmacaoEmail') or data.get('senha') != data.get('confirmacaoSenha'):
+        raise RuleError('Confirmações de email ou senha não conferem')
+    digest = auth.password_hash(data.get('senha'))
+    with transaction() as c:
+        # Mesma ordem de bloqueio das demais mutações: assistência antes do token.
+        preliminary = tenant_auth.token_info(c, token)
+        if preliminary['Finalidade'] != 'Convite':
+            raise RuleError('Convite inválido', 404)
+        user = {'assistenciaId': preliminary['IdAssistenciaTecnica']}
+        lock_tenant(c, user)
+        row = tenant_auth.token_info(c, token, lock=True)
+        if row['Email'] != email:
+            raise RuleError('Use o email do convite')
+        employee_limit(c, user, row['Tipo'])
+        document = cpf(data.get('cpf')) if row['Tipo'] == 'Gerente' else ''
+        execute(c, '''INSERT INTO public."GerenteAssistencia" ("IdAssistenciaTecnica","Nome","Email","Celular","SenhaHash","Tipo","Cpf")
+            VALUES (%s,%s,%s,%s,%s,%s,%s)''', (user['assistenciaId'], required(data, 'nome', 150), email, required(data, 'celular', 30), digest, row['Tipo'], document))
+        execute(c, '''UPDATE public."TokenAssistencia" SET "UsadoEm"=NOW() WHERE "Id"=%s''', (row['Id'],))
+    return {'mensagem': 'Cadastro concluído'}
+
+
+def lookups(user):
+    with transaction() as c:
+        tenant = user['assistenciaId']
+        if user['tipo'] == 'Cliente':
+            return {'clientes': all_rows(c, '''SELECT "Id","Nome" FROM public."ClienteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "IdConta"=%s AND "Ativo"''', (tenant, user['id']))}
+        return {
+            'clientes': all_rows(c, '''SELECT v."Id",v."Nome",a."Email" FROM public."ClienteAssistencia" v JOIN public."ClienteConta" a ON a."Id"=v."IdConta" WHERE v."IdAssistenciaTecnica"=%s AND v."Ativo" ORDER BY v."Nome"''', (tenant,)),
+            'usuarios': all_rows(c, '''SELECT "Id","Nome","Tipo" FROM public."GerenteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''', (tenant,)),
+            'pecas': all_rows(c, '''SELECT "Id","Nome","Quantidade" FROM public."Peca" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''', (tenant,)),
+            'fornecedores': all_rows(c, '''SELECT "Id","Nome" FROM public."Fornecedor" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''', (tenant,)) if user['categoria'] == 'Premium' and user['tipo'] == 'Gerente' else [],
+        }
+
+
+def overview(user):
+    orders = listing(user, 'os', {'status': 'todos'})
+    result = {'osAbertas': sum(r['Status'] not in CLOSED for r in orders),
+              'porStatus': {s: sum(r['Status'] == s for r in orders) for s in OS_STATUS}}
+    if user['tipo'] == 'Cliente':
+        result['dispositivos'] = len(listing(user, 'dispositivos', {}))
+        return result
+    requests = listing(user, 'solicitacoes', {})
+    with transaction() as c:
+        result['porResponsavel'] = all_rows(c, '''SELECT f."Nome", COUNT(o."Id") AS "Quantidade"
+            FROM public."GerenteAssistencia" f LEFT JOIN public."OrdemServico" o ON o."IdResponsavel"=f."Id"
+            AND o."IdAssistenciaTecnica"=f."IdAssistenciaTecnica" AND o."Ativo" AND o."Status" NOT IN ('Concluída','Cancelada','Paga')
+            WHERE f."IdAssistenciaTecnica"=%s AND f."Ativo" AND (%s OR f."Id"=%s) GROUP BY f."Id",f."Nome" ORDER BY f."Nome"''', (user['assistenciaId'], user['tipo'] == 'Gerente', user['id']))
+        new, updated = 0, 0
+        for row in requests:
+            last = one(c, '''SELECT "IdAutor" FROM public."RespostaSolicitacao" WHERE "IdAssistenciaTecnica"=%s AND "IdSolicitacao"=%s ORDER BY "Id" DESC LIMIT 1''', (user['assistenciaId'], row['Id']))
+            if not last and row['IdAutor'] != user['id']:
+                new += 1
+            elif last and last['IdAutor'] != user['id'] and (row['IdAutor'] == user['id'] or row['IdDestinatario'] == user['id']):
+                updated += 1
+        result.update(novasSolicitacoes=new, atualizadasSolicitacoes=updated)
+    return result
+
+
+def dashboard(user, filters):
+    manager(user); premium(user)
+    result = overview(user)
+    revenues, expenses = listing(user, 'receitas', filters), listing(user, 'despesas', filters)
+    result['receitas'] = sum(r['Valor'] for r in revenues)
+    result['despesas'] = sum(r['Valor'] for r in expenses)
+    result['saldo'] = result['receitas'] - result['despesas']
+    return result
+
+
+def business(user, data=None):
+    manager(user)
+    fields = ('Nome','Email','Telefone','Logradouro','Numero','Complemento','Bairro','Cep','Cidade','Estado')
+    with transaction() as c:
+        if data is not None:
+            lock_tenant(c, user)
+            out = {k: str(data.get(k, '')).strip() for k in fields}
+            for key in fields:
+                if key != 'Complemento':
+                    required(out, key, 255)
+            out['Email'] = email_value({'email': out['Email']})
+            out['Endereco'] = ', '.join(out[k] for k in ('Logradouro','Numero','Complemento','Bairro','Cep','Cidade','Estado') if out[k])
+            if len(out['Endereco']) > 255:
+                raise RuleError('Endereço deve ter no máximo 255 caracteres')
+            execute(c, 'UPDATE public."AssistenciaTecnica" SET ' + ','.join(f'"{k}"=%s' for k in out) + ' WHERE "Id"=%s', (*out.values(), user['assistenciaId']))
+        return one(c, '''SELECT "Id","Nome","Documento","Email","Telefone","Endereco","Logradouro","Numero","Complemento","Bairro","Cep","Cidade","Estado" FROM public."AssistenciaTecnica" WHERE "Id"=%s''', (user['assistenciaId'],))
+
+
+def initiate_email_change(c, user, member, new_email, send_link):
+    email = email_value({'email':new_email})
+    current = one(c, '''SELECT "Email" FROM public."ClienteConta" WHERE "Id"=%s''', (member['IdConta'],))['Email']
+    if current == email:
+        return False
+    # Não permite iniciar a transferência para uma conta já vinculada à mesma assistência.
+    if one(c, '''SELECT v."Id" FROM public."ClienteAssistencia" v JOIN public."ClienteConta" a ON a."Id"=v."IdConta"
+        WHERE v."IdAssistenciaTecnica"=%s AND LOWER(a."Email")=%s''', (user['assistenciaId'],email)):
+        raise RuleError('Email já cadastrado nesta assistência', 409)
+    execute(c, '''UPDATE public."TokenAssistencia" SET "UsadoEm"=NOW() WHERE "IdAssistenciaTecnica"=%s
+        AND "IdUsuario"=%s AND "Finalidade"='AlteracaoEmail' AND "UsadoEm" IS NULL''', (user['assistenciaId'],member['Id']))
+    tenant_auth.issue_token(c,email,'Cliente','AlteracaoEmail',send_link,user['assistenciaId'],member['Id'])
+    return True
+
+
+def profile(user, data=None, remove=False, send_link=None):
+    with transaction() as c:
+        lock_tenant(c, user)
+        if user['tipo'] == 'Cliente':
+            row = one(c, '''SELECT v.*,a."Email",a."SenhaHash" FROM public."ClienteAssistencia" v JOIN public."ClienteConta" a ON a."Id"=v."IdConta"
+                WHERE v."IdAssistenciaTecnica"=%s AND v."IdConta"=%s AND v."Ativo" FOR UPDATE''', (user['assistenciaId'], user['id']))
+        else:
+            row = one(c, '''SELECT * FROM public."GerenteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s AND "Ativo" FOR UPDATE''', (user['assistenciaId'], user['id']))
+        if not row:
+            raise RuleError('Perfil não encontrado', 404)
+        if data is None:
+            return clean(row)
+        if remove:
+            if not auth.verify_password(data.get('senha'), row['SenhaHash']):
+                raise RuleError('Senha incorreta', 403)
+            if user['tipo'] == 'Cliente':
+                if one(c, '''SELECT "Id" FROM public."OrdemServico" WHERE "IdAssistenciaTecnica"=%s AND "IdCliente"=%s AND "Ativo" AND "Status" NOT IN ('Concluída','Cancelada','Paga') LIMIT 1''', (user['assistenciaId'], row['Id'])):
+                    raise RuleError('Há ordens de serviço pendentes', 409)
+                execute(c, '''UPDATE public."ClienteAssistencia" SET "Ativo"=FALSE WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], row['Id']))
+            else:
+                protect_employee(c, user, row, removing=True)
+                execute(c, '''UPDATE public."GerenteAssistencia" SET "Ativo"=FALSE,"VersaoSessao"="VersaoSessao"+1 WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], row['Id']))
+            return {'mensagem': 'Perfil desativado'}
+        name, phone, email = required(data,'Nome',150), required(data,'Celular',30), email_value({'email': data.get('Email')})
+        if user['tipo'] == 'Cliente':
+            changing = initiate_email_change(c,user,row,email,send_link)
+            execute(c, '''UPDATE public."ClienteAssistencia" SET "Nome"=%s,"Celular"=%s WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (name,phone,user['assistenciaId'],row['Id']))
+        else:
+            execute(c, '''UPDATE public."GerenteAssistencia" SET "Nome"=%s,"Email"=%s,"Celular"=%s WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (name,email,phone,user['assistenciaId'],user['id']))
+    return {'mensagem': 'Confirme o novo email pelo link enviado para concluir a alteração.' if user['tipo'] == 'Cliente' and changing else 'Perfil atualizado'}
+
+
+def chat(user, data):
+    """Consultas determinísticas aos dados autorizados, sem enviar dados a terceiros."""
+    if user['tipo'] not in ('Gerente','Tecnico'):
+        raise RuleError('Acesso não permitido', 403)
+    premium(user)
+    question = required(data, 'mensagem', 1000).lower()
+    from config import setting
+    if setting('CHATBOT_API_KEY') and setting('CHATBOT_MODEL'):
+        from chatbot import answer
+        context = {'perfil': user['tipo'], 'resumo': overview(user),
+                   'pecas': [{'nome':p['Nome'], 'quantidade':p['Quantidade']} for p in listing(user,'pecas',{})[:50]],
+                   'solicitacoes': [{'numero':s['Id'], 'status':s['Status']} for s in listing(user,'solicitacoes',{})[:50]]}
+        if user['tipo'] == 'Gerente':
+            context['financeiroDoMes'] = dashboard(user, {})
+        return {'resposta':answer(data['mensagem'], context), 'fonte':'Dados atuais da assistência, limitados ao seu perfil', 'modo':'ia'}
+    if any(word in question for word in ('receita','despesa','saldo','financeiro','faturamento')):
+        manager(user)
+        report = dashboard(user, {})
+        text = f'Neste mês: receitas R$ {report["receitas"]:.2f}; despesas R$ {report["despesas"]:.2f}; saldo R$ {report["saldo"]:.2f}.'
+    elif any(word in question for word in ('peça','peca','estoque')):
+        rows = listing(user, 'pecas', {})
+        text = 'Estoque ativo: ' + ('; '.join(f'{r["Nome"]}: {r["Quantidade"]} unidade(s)' for r in rows[:30]) or 'nenhuma peça cadastrada.')
+    elif any(word in question for word in ('solicita','pedido')):
+        rows = listing(user, 'solicitacoes', {})
+        text = f'Você pode consultar {len(rows)} solicitação(ões) aberta(s). ' + '; '.join(f'#{r["Id"]} {r["Assunto"]}: {r["Status"]}' for r in rows[:15])
+    elif any(word in question for word in ('ordem','ordens','os','atendimento','resumo')):
+        report = overview(user)
+        text = f'Há {report["osAbertas"]} OS(s) aberta(s) no seu acesso. ' + '; '.join(f'{key}: {value}' for key,value in report['porStatus'].items())
+    else:
+        text = 'Posso consultar ordens de serviço, solicitações e estoque. Gerentes também podem consultar receitas, despesas e saldo do mês. Exemplos: “Quantas OS estão abertas?” ou “Como está o estoque?”.'
+    return {'resposta': text, 'fonte': 'Dados atuais da assistência, limitados ao seu perfil', 'modo': 'consulta'}

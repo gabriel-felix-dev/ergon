@@ -39,17 +39,19 @@ def email_value(data, key='email'):
 def amount(value):
     try:
         result = Decimal(str(value))
-        if not result.is_finite() or result < 0 or result.as_tuple().exponent < -2:
+        if not result.is_finite() or result < 0 or result > Decimal('9999999999.99') or result.as_tuple().exponent < -2:
             raise InvalidOperation
         return result
     except (TypeError, ValueError, InvalidOperation):
-        raise RuleError('Valor mensal inválido') from None
+        raise RuleError('Valor monetário inválido') from None
 
 
 def positive_id(value, label='Id'):
     if isinstance(value, bool):
         raise RuleError(f'{label} inválido')
     try:
+        if not re.fullmatch(r'\d+', str(value)):
+            raise ValueError
         result = int(value)
         if result < 1:
             raise ValueError
@@ -75,7 +77,7 @@ def _has_email(connection, table, email, except_id=None):
 
 def plans(active_only=False):
     with transaction() as c:
-        return all_rows(c, '''SELECT "Id", "Nome", "ValorMensal", "Ativo"
+        return all_rows(c, '''SELECT "Id", "Nome", "ValorMensal", "Ativo", "Categoria"
             FROM public."PlanoAssinatura" WHERE (NOT %s OR "Ativo") ORDER BY "Nome"''', (active_only,))
 
 
@@ -83,14 +85,28 @@ def save_plan(user, data, plan_id=None):
     require_master(user)
     name = required(data, 'nome', 100)
     value = amount(data.get('valorMensal'))
+    category = data.get('categoria')
+    if category is not None and category not in ('Basico', 'Premium'):
+        raise RuleError('Categoria de plano inválida')
     with transaction() as c:
+        execute(c, 'SELECT pg_advisory_xact_lock(79132001)')
         if plan_id:
+            current = one(c, '''SELECT "Categoria" FROM public."PlanoAssinatura" WHERE "Id"=%s''', (plan_id,))
+            if not current:
+                raise RuleError('Plano não encontrado', 404)
+            category = category or current['Categoria']
+            # Serializa a troca de categoria com convites e cadastro de funcionários.
+            businesses = all_rows(c, '''SELECT "Id" FROM public."AssistenciaTecnica" WHERE "IdPlanoAssinatura"=%s ORDER BY "Id" FOR UPDATE''', (plan_id,))
+            if category == 'Basico':
+                for business in businesses:
+                    check_basic_capacity(c, business['Id'])
             row = one(c, '''UPDATE public."PlanoAssinatura" SET "Nome" = %s, "ValorMensal" = %s,
-                "Ativo" = %s WHERE "Id" = %s RETURNING "Id", "Nome", "ValorMensal", "Ativo"''',
-                (name, value, bool(data.get('ativo', True)), plan_id))
+                "Ativo" = %s, "Categoria" = %s WHERE "Id" = %s RETURNING "Id", "Nome", "ValorMensal", "Ativo", "Categoria"''',
+                (name, value, bool(data.get('ativo', True)), category, plan_id))
         else:
-            row = one(c, '''INSERT INTO public."PlanoAssinatura" ("Nome", "ValorMensal")
-                VALUES (%s, %s) RETURNING "Id", "Nome", "ValorMensal", "Ativo"''', (name, value))
+            category = category or 'Basico'
+            row = one(c, '''INSERT INTO public."PlanoAssinatura" ("Nome", "ValorMensal", "Categoria")
+                VALUES (%s, %s, %s) RETURNING "Id", "Nome", "ValorMensal", "Ativo", "Categoria"''', (name, value, category))
         if not row:
             raise RuleError('Plano não encontrado', 404)
         return row
@@ -155,6 +171,9 @@ def accept_invite(token, data):
                 VALUES (%s, %s, %s, %s, %s, %s) RETURNING "Id"''',
                 (name, target, phone, password_digest, invite['TipoAdministrador'] == 'Master', invite['TipoAdministrador']))
         else:
+            execute(c, 'SELECT pg_advisory_xact_lock_shared(79132001)')
+            from tenant_services import cpf
+            manager_cpf = cpf(data.get('cpf'))
             if _has_email(c, 'GerenteAssistencia', target):
                 raise RuleError('Email já cadastrado', 409)
             business = data.get('assistencia')
@@ -167,16 +186,31 @@ def accept_invite(token, data):
             business_name = required(business, 'nome', 150)
             document = required(business, 'documento', 30)
             business_email = email_value(business)
+            if business_email != email_value(business, 'confirmacaoEmail'):
+                raise RuleError('Os emails da assistência não conferem')
             business_phone = required(business, 'telefone', 30)
-            address = required(business, 'endereco', 255)
+            address_fields = {key: (str(business.get(key, '')).strip() if key == 'complemento' else required(business, key, 100))
+                              for key in ('logradouro','numero','complemento','bairro','cep','cidade','estado')}
+            address = ', '.join(value for value in address_fields.values() if value)
+            if len(address) > 255:
+                raise RuleError('Endereço deve ter no máximo 255 caracteres')
+            document = re.sub(r'\D', '', document)
+            if len(document) != 14 or len(set(document)) == 1:
+                raise RuleError('CNPJ inválido')
+            for length, weights in ((12, (5,4,3,2,9,8,7,6,5,4,3,2)), (13, (6,5,4,3,2,9,8,7,6,5,4,3,2))):
+                remainder = sum(int(document[i]) * weights[i] for i in range(length)) % 11
+                if int(document[length]) != (0 if remainder < 2 else 11 - remainder):
+                    raise RuleError('CNPJ inválido')
             business_row = one(c, '''INSERT INTO public."AssistenciaTecnica"
                 ("Nome", "Documento", "Email", "Telefone", "Endereco", "IdPlanoAssinatura")
                 VALUES (%s, %s, %s, %s, %s, %s) RETURNING "Id"''',
                 (business_name, document, business_email, business_phone, address, plan_id))
+            execute(c, '''UPDATE public."AssistenciaTecnica" SET "Logradouro"=%s,"Numero"=%s,"Complemento"=%s,
+                "Bairro"=%s,"Cep"=%s,"Cidade"=%s,"Estado"=%s WHERE "Id"=%s''', (*address_fields.values(), business_row['Id']))
             one(c, '''INSERT INTO public."GerenteAssistencia"
-                ("IdAssistenciaTecnica", "Nome", "Email", "Celular", "SenhaHash")
-                VALUES (%s, %s, %s, %s, %s) RETURNING "Id"''',
-                (business_row['Id'], name, target, phone, password_digest))
+                ("IdAssistenciaTecnica", "Nome", "Email", "Celular", "SenhaHash", "Cpf")
+                VALUES (%s, %s, %s, %s, %s, %s) RETURNING "Id"''',
+                (business_row['Id'], name, target, phone, password_digest, manager_cpf))
         execute(c, '''UPDATE public."ConviteCadastro" SET "UsadoEm" = NOW() WHERE "Id" = %s''', (invite['Id'],))
     return {'mensagem': 'Cadastro concluído'}
 
@@ -232,7 +266,8 @@ def list_assistances(status='ativos'):
 def assistance(assistance_id):
     with transaction() as c:
         row = one(c, '''SELECT a."Id", a."Nome", a."Documento", a."Email", a."Telefone",
-            a."Endereco", a."Ativo", a."IdPlanoAssinatura", p."Nome" AS "Plano", p."ValorMensal"
+            a."Endereco", a."Logradouro", a."Numero", a."Complemento", a."Bairro", a."Cep", a."Cidade", a."Estado",
+            a."Ativo", a."IdPlanoAssinatura", p."Nome" AS "Plano", p."ValorMensal"
             FROM public."AssistenciaTecnica" a JOIN public."PlanoAssinatura" p
               ON p."Id" = a."IdPlanoAssinatura" WHERE a."Id" = %s''', (assistance_id,))
         if not row:
@@ -248,18 +283,42 @@ def update_assistance(assistance_id, data):
     document = required(data, 'documento', 30)
     target = email_value(data)
     phone = required(data, 'telefone', 30)
-    address = required(data, 'endereco', 255)
+    address_fields = None
+    if data.get('enderecoEstruturado'):
+        address_fields = {key: (str(data.get(key, '')).strip() if key == 'complemento' else required(data, key, 100))
+                          for key in ('logradouro','numero','complemento','bairro','cep','cidade','estado')}
+        address = ', '.join(value for value in address_fields.values() if value)
+        if len(address) > 255:
+            raise RuleError('Endereço deve ter no máximo 255 caracteres')
+    else:
+        address = required(data, 'endereco', 255)
     plan_id = positive_id(data.get('planoId'), 'Plano')
     with transaction() as c:
-        if not one(c, '''SELECT "Id" FROM public."PlanoAssinatura" WHERE "Id" = %s AND "Ativo"''', (plan_id,)):
+        execute(c, 'SELECT pg_advisory_xact_lock(79132001)')
+        if not one(c, '''SELECT "Id" FROM public."AssistenciaTecnica" WHERE "Id"=%s FOR UPDATE''', (assistance_id,)):
+            raise RuleError('Assistência não encontrada', 404)
+        plan = one(c, '''SELECT "Id", "Categoria" FROM public."PlanoAssinatura" WHERE "Id" = %s AND "Ativo"''', (plan_id,))
+        if not plan:
             raise RuleError('Plano inválido ou inativo')
+        if plan['Categoria'] == 'Basico':
+            check_basic_capacity(c, assistance_id)
         row = one(c, '''UPDATE public."AssistenciaTecnica" SET "Nome" = %s, "Documento" = %s,
             "Email" = %s, "Telefone" = %s, "Endereco" = %s, "IdPlanoAssinatura" = %s
             WHERE "Id" = %s RETURNING "Id"''',
             (name, document, target, phone, address, plan_id, assistance_id))
         if not row:
             raise RuleError('Assistência não encontrada', 404)
+        if address_fields:
+            execute(c, '''UPDATE public."AssistenciaTecnica" SET "Logradouro"=%s,"Numero"=%s,"Complemento"=%s,
+                "Bairro"=%s,"Cep"=%s,"Cidade"=%s,"Estado"=%s WHERE "Id"=%s''', (*address_fields.values(), assistance_id))
     return assistance(assistance_id)
+
+
+def check_basic_capacity(c, assistance_id):
+    counts = all_rows(c, '''SELECT "Tipo", COUNT(*) AS n FROM public."GerenteAssistencia"
+        WHERE "IdAssistenciaTecnica"=%s AND "Ativo" GROUP BY "Tipo"''', (assistance_id,))
+    if any(row['n'] > (1 if row['Tipo'] == 'Gerente' else 5) for row in counts):
+        raise RuleError('Reduza os funcionários ativos antes de mudar para o plano Básico (1 gerente e 5 técnicos)', 409)
 
 
 def deactivate_assistance(user, assistance_id):

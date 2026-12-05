@@ -4,6 +4,8 @@ from unittest import TestCase
 from unittest.mock import patch
 import os
 from types import SimpleNamespace
+from datetime import datetime, timedelta, timezone
+import jwt
 
 import auth
 import app as api_app
@@ -31,6 +33,17 @@ class AuthenticationTests(TestCase):
         for value in ('aa1!aaaa', 'AA1!AAAA', 'Aaaaaaaa', 'Aa1!aaa', 'Aa1!aaaaaaaaa'):
             with self.subTest(value=value), self.assertRaises(auth.AccessError):
                 auth.password_hash(value)
+
+    def test_billing_schedule_requires_short_lived_cron_token(self):
+        client = api_app.app.test_client()
+        self.assertEqual(client.post('/api/interno/cobrancas').status_code, 401)
+        now = datetime.now(timezone.utc)
+        for kind, expiry, expected in [('admin',now+timedelta(minutes=1),401),('cron',now-timedelta(seconds=1),401),('cron',now+timedelta(minutes=1),200)]:
+            token=jwt.encode({'kind':kind,'iat':now-timedelta(minutes=2),'exp':expiry},auth.secret(),algorithm='HS256')
+            with patch('services.generate_due_charges',return_value={'geradas':0}) as generate:
+                result=client.post('/api/interno/cobrancas',headers={'Authorization':'Bearer '+token})
+                self.assertEqual(result.status_code,expected)
+                self.assertEqual(generate.called,expected == 200)
 
     def test_jwt_requires_active_account_and_session_version(self):
         account = {'Id': 3, 'Nome': 'Admin', 'Email': 'admin@example.test', 'Celular': '71999999999',

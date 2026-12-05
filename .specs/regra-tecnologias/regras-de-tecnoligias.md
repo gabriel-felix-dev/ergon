@@ -2,7 +2,7 @@
 
 ## Objetivo atual
 
-- A primeira entrega é uma demonstração acadêmica local. Cloudflare Pages e Workers permanecem como possibilidades futuras; não são necessários para validar esta entrega.
+- O objetivo atual é o sistema multi-tenant da idealização, com execução local e publicação em Cloudflare Pages/Workers e Supabase conforme `DEPLOY.md`.
 - Os slides fornecem os conceitos didáticos. Bibliotecas equivalentes necessárias para React, Flask e PostgreSQL podem ser utilizadas quando a escolha for simples de explicar.
 
 ## Interface e front-end
@@ -17,11 +17,11 @@
 - **Python** — linguagem do serviço de back-end.
 - **Flask** — framework usado para implementar as rotas da API.
 - **WSGI** — interface/adaptador indicada para executar a aplicação Flask no Python Worker.
-- **Cloudflare Workers** — possibilidade futura para executar o Python Worker.
+- **Cloudflare Workers** — execução da API Python com adaptador WSGI e Worker privado de email.
 
 ## Hospedagem
 
-- **Cloudflare Pages** — possibilidade futura para hospedar os arquivos do front-end React.
+- **Cloudflare Pages** — hospedagem dos arquivos do frontend React.
 
 ## Comunicação e dados
 
@@ -38,9 +38,9 @@
 
 ## Autenticação e email da demonstração
 
-- Funcionários entram com senha e sessão representada por JWT. A implementação atual ainda usa token opaco e precisa ser adequada.
+- Administradores, funcionários e clientes entram com senha e sessão JWT. Sessões operacionais identificam a assistência selecionada e são verificadas contra as contas ativas no banco.
 - Senhas e tokens usados apenas para verificação são armazenados como hash. Outros dados sensíveis devem ser classificados antes de escolher sua proteção, pois alguns precisam ser recuperados para consulta ou envio de email.
-- O backend usa Flask-Mail para enviar tanto o link de orçamento quanto o link de recuperação de senha. A recuperação ainda precisa ser implementada.
+- O backend usa Flask-Mail no ambiente local e um Worker privado de SMTP na Cloudflare. Envia convites, recuperação, primeira senha, confirmação de email de cliente e notificações de status de OS.
 
 ## Arquitetura do sistema
 

@@ -15,8 +15,9 @@ from db import execute, one, transaction
 class AdminSystemTest(TestCase):
     @classmethod
     def setUpClass(cls):
-        if urlparse(os.environ.get('DATABASE_URL', '')).path != '/ergon_admin_test':
-            raise RuntimeError('Use somente um banco descartável chamado ergon_admin_test')
+        url = urlparse(os.environ.get('DATABASE_URL', ''))
+        if url.path != '/ergon_admin_test' or url.hostname not in ('localhost','127.0.0.1'):
+            raise RuntimeError('Use somente um banco LOCAL descartável chamado ergon_admin_test')
         with transaction() as c:
             execute(c, '''TRUNCATE public."CobrancaAssinatura", public."RecuperacaoSenha",
                 public."ConviteCadastro", public."GerenteAssistencia", public."AssistenciaTecnica",
@@ -32,6 +33,9 @@ class AdminSystemTest(TestCase):
         self.mail_patch = patch.object(api_app, 'send_link', side_effect=lambda email, kind, token: self.sent.append((email, kind, token)))
         self.mail_patch.start()
         self.addCleanup(self.mail_patch.stop)
+        auto_patch = patch('services.generate_due_charges', return_value={'geradas': 0})
+        auto_patch.start()
+        self.addCleanup(auto_patch.stop)
 
     def request(self, method, path, token=None, data=None):
         headers = {'Authorization': f'Bearer {token}'} if token else {}
@@ -70,9 +74,12 @@ class AdminSystemTest(TestCase):
         invite = self.sent[-1][2]
         self.assertEqual(self.request('GET', f'/api/convites/{invite}')[1]['Tipo'], 'Assistencia')
         manager = {'nome': 'Gerente Um', 'email': 'gerente@example.test', 'confirmacaoEmail': 'gerente@example.test',
+                   'cpf': '52998224725',
                    'celular': '71977777777', 'senha': 'Cc3#cccc', 'confirmacaoSenha': 'Cc3#cccc',
-                   'assistencia': {'nome': 'Oficina Teste', 'documento': '12345678901234',
+                   'assistencia': {'nome': 'Oficina Teste', 'documento': '11222333000181',
                                    'email': 'contato@example.test', 'telefone': '7133333333',
+                                   'confirmacaoEmail': 'contato@example.test', 'logradouro': 'Rua Teste', 'numero': '1',
+                                   'bairro': 'Centro', 'cep': '59000000', 'cidade': 'Natal', 'estado': 'RN',
                                    'endereco': 'Rua Teste 1', 'planoId': plan['Id']}}
         self.assertEqual(self.request('POST', f'/api/convites/{invite}/aceitar', data=manager)[0], 201)
         status, businesses = self.request('GET', '/api/assistencias', common)
@@ -81,9 +88,13 @@ class AdminSystemTest(TestCase):
         business_id = businesses[0]['Id']
         edited = self.request('PUT', f'/api/assistencias/{business_id}', common, {
             'nome': 'Oficina Atualizada', 'documento': '12345678901234', 'email': 'contato@example.test',
-            'telefone': '7133333333', 'endereco': 'Rua Teste 2', 'planoId': plan['Id']})
+            'telefone': '7133333333', 'endereco': 'Rua Teste 2', 'enderecoEstruturado': True,
+            'logradouro': 'Rua Alterada', 'numero': '2', 'bairro': 'Centro', 'cep': '59000000', 'cidade': 'Natal', 'estado': 'RN',
+            'planoId': plan['Id']})
         self.assertEqual(edited[0], 200)
         self.assertEqual(edited[1]['Nome'], 'Oficina Atualizada')
+        self.assertEqual(edited[1]['Logradouro'], 'Rua Alterada')
+        self.assertTrue(edited[1]['Endereco'].startswith('Rua Alterada, 2'))
 
         status, first = self.request('POST', '/api/cobrancas/gerar?mes=11&ano=2026', common)
         self.assertEqual(status, 200)

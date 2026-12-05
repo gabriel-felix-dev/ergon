@@ -1,0 +1,284 @@
+import React, { useEffect, useId, useState } from 'react'
+import { api } from './api'
+import './tenant.css'
+import NavIcon from './NavIcon'
+
+const OS_STATUS = ['Em aberto', 'Em andamento', 'Aguardando peças', 'Aguardando pagamento', 'Concluída', 'Cancelada', 'Paga']
+const REQUEST_STATUS = ['Em aberto', 'Em andamento', 'Concluída', 'Cancelada']
+const closed = ['Concluída', 'Cancelada', 'Paga']
+const today = () => new Date().toLocaleDateString('en-CA')
+const money = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const labels = {
+  inicio: 'Início', os: 'Ordens de serviço', clientes: 'Clientes', dispositivos: 'Dispositivos',
+  solicitacoes: 'Solicitações', pecas: 'Peças', fornecedores: 'Fornecedores', receitas: 'Receitas',
+  despesas: 'Despesas', dashboard: 'Dashboard', relatorios: 'Relatórios', usuarios: 'Usuários',
+  assistencia: 'Minha assistência', perfil: 'Meu perfil', chat: 'Assistente',
+}
+const fieldLabels = {
+  Nome: 'Nome', Email: 'Email', Celular: 'Celular', Telefone: 'Telefone', Tipo: 'Tipo', Cpf: 'CPF',
+  Marca: 'Marca', Modelo: 'Modelo', Quantidade: 'Quantidade', IdFornecedor: 'Fornecedor', IdCliente: 'Cliente',
+  IdDispositivo: 'Dispositivo', IdResponsavel: 'Responsável', IdPeca: 'Peça (1 unidade)',
+  IdDestinatario: 'Destinatário', Diagnostico: 'Diagnóstico', ValorMaoObra: 'Mão de obra (R$)', ValorPeca: 'Peças (R$)',
+  DataRecebimento: 'Recebimento', DataPrevista: 'Previsão de conclusão', Status: 'Status', Assunto: 'Assunto',
+  Descricao: 'Descrição', DescricaoPeca: 'Peça necessária', Valor: 'Valor (R$)', Data: 'Data',
+  Logradouro: 'Logradouro', Numero: 'Número', Complemento: 'Complemento', Bairro: 'Bairro', Cep: 'CEP', Cidade: 'Cidade', Estado: 'Estado',
+}
+const fields = {
+  clientes: ['Nome','Celular','Email'], dispositivos: ['IdCliente','Marca','Modelo','Tipo'],
+  usuarios: ['Nome','Email','Celular','Tipo','Cpf'], pecas: ['Nome','Marca','Modelo','Quantidade','IdFornecedor'],
+  fornecedores: ['Nome','Email','Telefone'], receitas: ['Nome','Descricao','Valor','Data'], despesas: ['Nome','Descricao','Valor','Data'],
+  os: ['IdCliente','IdDispositivo','IdResponsavel','Diagnostico','ValorMaoObra','ValorPeca','DataRecebimento','DataPrevista','IdPeca','Status'],
+  solicitacoes: ['Assunto','Descricao','DescricaoPeca','IdDestinatario','Status'],
+}
+const columns = {
+  clientes: ['Nome','Email','Celular'], usuarios: ['Nome','Email','Tipo'], dispositivos: ['Marca','Modelo','Tipo','IdCliente'],
+  pecas: ['Nome','Marca','Modelo','Quantidade'], fornecedores: ['Nome','Email','Telefone'],
+  receitas: ['Nome','Valor','Data'], despesas: ['Nome','Valor','Data'], os: ['Id','IdCliente','IdResponsavel','Status','DataPrevista'],
+  solicitacoes: ['Id','Assunto','Status','IdAutor','IdDestinatario'],
+}
+
+function Choice({ label, value, options, onChange, optional = false }) {
+  const [search, setSearch] = useState('')
+  const id = useId()
+  return <div className="field"><label htmlFor={id}>{label}</label>
+    {options.length > 5 && <input aria-label={`Pesquisar ${label.toLowerCase()}`} placeholder="Pesquisar pelo nome…" value={search} onChange={e => setSearch(e.target.value)} />}
+    <select id={id} aria-label={label} value={value ?? ''} onChange={e => onChange(e.target.value)} required={!optional}>
+      <option value="">{optional ? 'Nenhum / gerentes' : 'Selecione'}</option>
+      {options.filter(o => String(o.value) === String(value) || o.label.toLowerCase().includes(search.toLowerCase())).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select></div>
+}
+
+function Field({ name, value, onChange, optional = false, label }) {
+  const type = name.includes('Email') ? 'email' : name.startsWith('Data') || name === 'Data' ? 'date' : ['Quantidade','Valor','ValorMaoObra','ValorPeca'].includes(name) ? 'number' : 'text'
+  return <label className="field"><span>{label || fieldLabels[name] || name}</span>
+    {['Diagnostico','Descricao','DescricaoPeca'].includes(name)
+      ? <textarea value={value ?? ''} onChange={e => onChange(e.target.value)} required={!optional} maxLength={4000} />
+      : <input type={type} value={value ?? ''} onChange={e => onChange(e.target.value)} required={!optional} min={type === 'number' ? 0 : undefined} step={name === 'Quantidade' ? 1 : type === 'number' ? '0.01' : undefined} maxLength={255} />}
+  </label>
+}
+
+function csv(rows, name) {
+  const clean = value => `"${String(value ?? '').replace(/^[=+@-]/, "'$&").replaceAll('"','""')}"`
+  const keys = [...new Set(rows.flatMap(Object.keys))]
+  const url = URL.createObjectURL(new Blob(['\ufeff' + [keys.map(clean).join(';'), ...rows.map(row => keys.map(k => clean(row[k])).join(';'))].join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a'); link.href = url; link.download = `ergon-${name}.csv`; link.click(); URL.revokeObjectURL(url)
+}
+
+export default function TenantApp({ session, onLogout, onSession }) {
+  const user = session.usuario
+  const manager = user.tipo === 'Gerente'
+  const client = user.tipo === 'Cliente'
+  const premium = user.categoria === 'Premium'
+  const [view, setView] = useState('inicio')
+  const [rows, setRows] = useState([])
+  const [summary, setSummary] = useState(null)
+  const [options, setOptions] = useState({})
+  const [devices, setDevices] = useState([])
+  const [form, setForm] = useState({})
+  const [modal, setModal] = useState(null)
+  const [selected, setSelected] = useState(null)
+  const [active, setActive] = useState('ativos')
+  const [status, setStatus] = useState('abertas')
+  const [employee, setEmployee] = useState('')
+  const [roleFilter, setRoleFilter] = useState('todos')
+  const [search, setSearch] = useState('')
+  const [period, setPeriod] = useState(today().slice(0,7))
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [version, setVersion] = useState(0)
+  const [messages, setMessages] = useState([{ role: 'assistant', text: 'Consulte ordens de serviço, solicitações e estoque. Gerentes também podem consultar o financeiro do mês.' }])
+  const [question, setQuestion] = useState('')
+  const [reply, setReply] = useState('')
+  const [newClient, setNewClient] = useState(false)
+  const [newDevice, setNewDevice] = useState(false)
+  const [auxModal, setAuxModal] = useState(null)
+  const [auxForm, setAuxForm] = useState({})
+  const request = (path, config = {}) => api(`/operacao${path}`, { ...config, token: session.token })
+  const refresh = () => setVersion(n => n + 1)
+  const run = async (action, message = '') => {
+    setBusy(true); setError(''); setNotice('')
+    try { const result = await action(); setNotice(message); return result }
+    catch (e) { setError(e.message); if (/Sessão inválida/.test(e.message)) onSession(null); return null }
+    finally { setBusy(false) }
+  }
+  const go = next => {
+    setView(next); setRows([]); setSummary(null); setModal(null); setForm({}); setSearch(''); setError(''); setNotice('')
+    setActive('ativos'); setStatus('abertas'); setEmployee(''); setRoleFilter('todos')
+  }
+  const params = new URLSearchParams({ ativo: active, status, tipo: roleFilter, ...(employee ? (view === 'os' ? { responsavel: employee } : { usuario: employee }) : {}), mes: String(Number(period.slice(5))), ano: period.slice(0,4) })
+  useEffect(() => {
+    let current = true
+    setError('')
+    const path = fields[view] ? `/${view}?${params}` : view === 'inicio' ? '/resumo' : view === 'dashboard' ? `/dashboard?${params}` : ['perfil','assistencia'].includes(view) ? `/${view}` : null
+    if (path) {
+      setBusy(true)
+      request(path).then(result => {
+        if (!current) return
+        if (fields[view]) setRows(result)
+        else if (['perfil','assistencia'].includes(view)) setForm(result)
+        else setSummary(result)
+      }).catch(e => { if (current) { setError(e.message); if (/Sessão inválida/.test(e.message)) onSession(null) } }).finally(() => { if (current) setBusy(false) })
+    }
+    request('/opcoes').then(result => { if (current) setOptions(result) }).catch(e => { if (current) setError(e.message) })
+    return () => { current = false }
+  }, [view, active, status, employee, roleFilter, period, version, session.token])
+
+  useEffect(() => {
+    let current = true
+    setDevices([])
+    if (view === 'os' && form.IdCliente && !newClient) request(`/dispositivos?cliente=${form.IdCliente}`).then(result => { if (current) setDevices(result) }).catch(e => { if (current) setError(e.message) })
+    return () => { current = false }
+  }, [view, form.IdCliente, newClient, version])
+
+  useEffect(() => {
+    if (!modal) return
+    const previous = document.activeElement
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const activeDialog = () => [...document.querySelectorAll('.tenant-modal')].findLast(el => el.getAttribute('aria-modal') === 'true')
+    const focusable = () => [...(activeDialog()?.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') || [])].filter(el => !el.closest('fieldset:disabled') && el.getClientRects().length)
+    focusable()[0]?.focus()
+    const keydown = event => {
+      if (event.key === 'Escape' && !busy) { event.preventDefault(); if (auxModal) setAuxModal(null); else setModal(null) }
+      if (event.key === 'Tab') {
+        const items = focusable(), first = items[0], last = items.at(-1)
+        if (event.shiftKey && (document.activeElement === first || !activeDialog()?.contains(document.activeElement))) { event.preventDefault(); last?.focus() }
+        else if (!event.shiftKey && (document.activeElement === last || !activeDialog()?.contains(document.activeElement))) { event.preventDefault(); first?.focus() }
+      }
+    }
+    document.addEventListener('keydown',keydown)
+    return () => { document.removeEventListener('keydown',keydown); document.body.style.overflow=overflow; if (previous?.isConnected) previous.focus() }
+  }, [modal, auxModal, busy])
+
+  const nav = client ? ['inicio','os','dispositivos'] : ['inicio','os','solicitacoes', ...(manager ? ['clientes'] : []), 'pecas', ...(manager && premium ? ['receitas','despesas','dashboard'] : []), ...(premium ? ['relatorios','chat'] : [])]
+  const change = (key, value) => setForm(old => ({ ...old, [key]: value }))
+  const choiceOptions = key => {
+    const name = { IdCliente:'clientes', IdResponsavel:'usuarios', IdDestinatario:'usuarios', IdFornecedor:'fornecedores', IdPeca:'pecas' }[key]
+    if (key === 'Status') return (view === 'os' ? OS_STATUS.filter(s => s !== 'Paga' || selected?.Status === 'Paga') : REQUEST_STATUS).map(s => ({ value:s, label:s }))
+    if (key === 'Tipo' && view === 'usuarios') return ['Gerente','Tecnico'].map(value => ({ value, label: value === 'Tecnico' ? 'Técnico' : value }))
+    if (key === 'IdDispositivo') return devices.map(d => ({ value: d.Id, label: `${d.Marca} ${d.Modelo} · ${d.Tipo}` }))
+    return (options[name] || []).map(o => ({ value:o.Id, label:`${o.Nome}${name === 'pecas' ? ` · ${o.Quantidade} em estoque` : ''}` }))
+  }
+  const renderField = key => {
+    if (key === 'IdFornecedor' && (!premium || !manager)) return null
+    if (key === 'IdResponsavel' && !manager) return null
+    if (key === 'IdDestinatario' && !manager) return null
+    const optional = ['Descricao','DescricaoPeca','IdFornecedor','IdPeca','IdDestinatario','Complemento'].includes(key) || key === 'Cpf' && form.Tipo !== 'Gerente'
+    if (key.startsWith('Id') || key === 'Status' || key === 'Tipo' && view === 'usuarios') return <div key={key}>
+      <Choice label={fieldLabels[key]} value={form[key]} options={choiceOptions(key)} optional={optional} onChange={v => { change(key,v); if (key === 'IdCliente') change('IdDispositivo','') }} />
+      {key === 'IdPeca' && <button type="button" className="text-button" onClick={() => { setAuxForm({}); setAuxModal('solicitacoes') }}>Solicitar peça aos gerentes</button>}
+      {key === 'IdFornecedor' && <button type="button" className="text-button" onClick={() => { setAuxForm({}); setAuxModal('fornecedores') }}>Cadastrar fornecedor</button>}
+    </div>
+    return <Field key={key} name={key} value={form[key]} optional={optional} onChange={v => change(key,v)} />
+  }
+  const openNew = () => {
+    setSelected(null); setNewClient(false); setNewDevice(false)
+    setForm({ Status:'Em aberto', ValorMaoObra:'0', ValorPeca:'0', Quantidade:'0', Data:today(), DataRecebimento:today(), DataPrevista:today(), IdCliente: client ? options.clientes?.[0]?.Id : '', IdResponsavel: manager && options.usuarios?.length === 1 ? user.id : '' })
+    setModal('edit')
+  }
+  const open = async row => {
+    const detail = await run(() => request(`/${view}/${row.Id}`))
+    if (detail) { setSelected(detail); setForm(detail); setNewClient(false); setNewDevice(false); setReply(''); setModal('edit') }
+  }
+  const save = async event => {
+    event.preventDefault()
+    const payload = { ...form }
+    if (view === 'clientes' && !selected) Object.assign(payload, { nome:form.Nome, email:form.Email, confirmacaoEmail:form.ConfirmacaoEmail, celular:form.Celular })
+    if (view === 'os' && !selected) {
+      if (newClient) {
+        payload.IdCliente = null
+        payload.cliente = { nome:form.ClienteNome, email:form.ClienteEmail, confirmacaoEmail:form.ClienteConfirmacaoEmail, celular:form.ClienteCelular }
+      }
+      if (newDevice || newClient) { payload.IdDispositivo = null; payload.dispositivo = { marca:form.DispositivoMarca, modelo:form.DispositivoModelo, tipo:form.DispositivoTipo } }
+    }
+    const result = await run(() => request(`/${view}${selected ? `/${selected.Id}` : ''}`, { method:selected ? 'PUT':'POST', data:payload }), 'Registro salvo.')
+    if (result) { setModal(null); refresh() }
+  }
+  const deactivate = async () => {
+    const result = await run(() => request(`/${view}/${selected.Id}`, { method:'DELETE' }), 'Registro desativado; histórico preservado.')
+    if (result) { setModal(null); refresh() }
+  }
+  const saveProfile = async event => {
+    event.preventDefault()
+    const result = await run(() => request(`/${view}`, { method:'PUT', data:form }), 'Dados atualizados.')
+    if (result) {
+      if (view === 'perfil') { onSession({ ...session, usuario:{ ...user, nome:form.Nome, email:client ? user.email : form.Email, celular:form.Celular } }); setNotice(result.mensagem) }
+      refresh()
+    }
+  }
+  const doReply = async () => {
+    const result = await run(() => request(`/solicitacoes/${selected.Id}/respostas`, { method:'POST', data:{ mensagem:reply } }), 'Resposta enviada.')
+    if (result) { const detail = await run(() => request(`/solicitacoes/${selected.Id}`)); if (detail) { setSelected(detail); setReply('') } }
+  }
+  const invite = async event => {
+    event.preventDefault()
+    const result = await run(() => request('/convites', { method:'POST', data:{ email:form.email, tipo:form.tipo } }), 'Convite enviado por email.')
+    if (result) setModal(null)
+  }
+  const saveAux = async event => {
+    event.preventDefault()
+    const result = await run(() => request(`/${auxModal}`, { method:'POST', data:auxForm }), auxModal === 'solicitacoes' ? 'Solicitação enviada. Continue preenchendo a OS.':'Fornecedor cadastrado.')
+    if (result) {
+      if (auxModal === 'fornecedores') { setOptions(old => ({ ...old, fornecedores:[...(old.fornecedores || []),result] })); change('IdFornecedor',result.Id) }
+      setAuxModal(null)
+    }
+  }
+  const pay = async event => {
+    event.preventDefault()
+    const result = await run(() => request(`/os/${selected.Id}/pagamento`, { method:'POST', data:form }), 'Pagamento registrado e receita gerada.')
+    if (result) { setModal(null); refresh() }
+  }
+  const ask = async event => {
+    event.preventDefault()
+    if (!question.trim()) return
+    const text = question; setQuestion(''); setMessages(old => [...old, { role:'user',text }])
+    const result = await run(() => request('/chat', { method:'POST', data:{ mensagem:text } }))
+    if (result) setMessages(old => [...old, { role:'assistant', text:result.resposta, source:`${result.modo === 'ia' ? 'IA com dados autorizados':'Consulta direta aos dados'} · ${result.fonte}` }])
+  }
+  const referenceLabel = (key, value) => {
+    const source = { IdCliente:'clientes', IdResponsavel:'usuarios', IdDestinatario:'usuarios', IdAutor:'usuarios' }[key]
+    return source ? options[source]?.find(o => o.Id === value)?.Nome || (value ? `#${value}` : 'Gerentes') : key.startsWith('Valor') ? money(value) : String(value ?? '—')
+  }
+  const editable = selected?.Ativo !== false && !(view === 'os' && (client || selected?.Status === 'Paga')) && !(view === 'solicitacoes' && selected && !manager && selected.IdAutor !== user.id) && !(view === 'receitas' && selected?.IdOrdemServico)
+  const canCreate = view !== 'usuarios' && !(client && view === 'os') && !(view === 'pecas' && !manager)
+  const filtered = rows.filter(row => Object.values(row).some(v => String(v).toLowerCase().includes(search.toLowerCase())))
+  const periodControl = <label className="field period-field"><span>Período</span><input type="month" required value={period} onChange={e => { if (e.target.value) setPeriod(e.target.value) }} /></label>
+
+  return <div className="app-shell tenant-shell">
+    <aside className="sidebar"><button className="brand brand-button" onClick={() => go('inicio')}><span className="brand-symbol">E</span><span>ergon<span className="brand-dot">.</span></span></button><nav aria-label="Navegação da assistência">{nav.map(key => <button key={key} className={`nav-item ${view === key ? 'active':''}`} onClick={() => go(key)}><span className="nav-icon"><NavIcon name={key} /></span>{labels[key]}</button>)}</nav><div className="sidebar-spacer" /><div className="sidebar-foot"><div><strong>{user.assistencia}</strong><small>{premium ? 'Premium':'Básico'} · {user.tipo === 'Tecnico' ? 'Técnico':user.tipo}</small></div></div></aside>
+    <div className="workspace"><header className="topbar"><div className="topbar-info">{user.assistencia}<span className="topbar-divider">/</span><strong>{labels[view]}</strong></div><div className="user-menu"><span className="avatar">{user.nome?.[0]}</span><div><strong>{user.nome}</strong><small>{user.tipo === 'Tecnico' ? 'Técnico':user.tipo}</small></div><details><summary aria-label="Abrir menu do usuário">⌄</summary><div className="dropdown"><button onClick={() => go('perfil')}>Alterar dados</button>{manager && <><button onClick={() => go('usuarios')}>Usuários</button><button onClick={() => go('assistencia')}>Minha assistência</button></>}<button onClick={onLogout}>Sair</button></div></details></div></header>
+      <main className="content"><div className="page-heading"><div><div className="eyebrow">{client ? 'ÁREA DO CLIENTE':'GESTÃO DA ASSISTÊNCIA'}</div><h1>{labels[view]}</h1><p>{client ? 'Acompanhe seus dispositivos e atendimentos.':'Acompanhe os dados e a operação da sua assistência.'}</p></div>
+        {fields[view] && <div className="actions">{view === 'pecas' && manager && premium && <button className="button secondary" onClick={() => go('fornecedores')}>Fornecedores</button>}{view === 'usuarios' ? <button className="button primary" onClick={() => { setForm({}); setModal('invite') }}>Convidar usuários</button> : canCreate && <button className="button primary" onClick={openNew}>{view === 'os' ? 'Gerar OS':view === 'solicitacoes' ? 'Nova solicitação':'Cadastrar'}</button>}</div>}
+      </div>
+      {error && <div className="alert error" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}{notice && <div className="alert success" role="status">{notice}</div>}
+      {busy && <p role="status">Carregando…</p>}
+      {view === 'inicio' && summary && <><div className="metrics"><div className="metric"><span>OS EM ABERTO</span><strong>{summary.osAbertas}</strong></div>{client ? <div className="metric"><span>DISPOSITIVOS</span><strong>{summary.dispositivos}</strong></div> : <><div className="metric"><span>NOVAS SOLICITAÇÕES</span><strong>{summary.novasSolicitacoes}</strong></div><div className="metric"><span>SOLICITAÇÕES ATUALIZADAS</span><strong>{summary.atualizadasSolicitacoes}</strong></div></>}</div><div className="split"><section className="panel"><h2>{client ? 'Seus atendimentos':'OS por responsável'}</h2>{summary.porResponsavel?.map(row => <p key={row.Nome}>{row.Nome}: <strong>{row.Quantidade}</strong></p>)}<button className="button primary" onClick={() => go('os')}>Acessar ordens de serviço</button></section><section className="panel"><h2>{client ? 'Seus dispositivos':'Solicitações da equipe'}</h2><p>{client ? 'Consulte ou cadastre seus dispositivos.':'Envie e acompanhe as solicitações da assistência.'}</p><button className="button secondary" onClick={() => go(client ? 'dispositivos':'solicitacoes')}>Acessar</button></section></div></>}
+      {fields[view] && <section className="panel"><div className="panel-head"><h2>{filtered.length} registro(s)</h2><div className="filters tenant-filters"><input aria-label="Pesquisar registros" placeholder="Pesquisar…" value={search} onChange={e => setSearch(e.target.value)} /><select aria-label="Situação" value={active} onChange={e => setActive(e.target.value)}><option value="ativos">Ativos</option><option value="inativos">Inativos</option><option value="todos">Todos</option></select>{['os','solicitacoes'].includes(view) && <select aria-label="Status" value={status} onChange={e => setStatus(e.target.value)}><option value="abertas">Em aberto</option><option value="todos">Todos os status</option>{(view === 'os' ? OS_STATUS:REQUEST_STATUS).map(s => <option key={s}>{s}</option>)}</select>}{['os','solicitacoes'].includes(view) && manager && <select aria-label="Filtrar por funcionário" value={employee} onChange={e => setEmployee(e.target.value)}><option value="">Todos os funcionários</option>{options.usuarios?.map(u => <option key={u.Id} value={u.Id}>{u.Nome}</option>)}</select>}{view === 'usuarios' && <select aria-label="Tipo de funcionário" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}><option value="todos">Todos os tipos</option><option value="Gerente">Gerentes</option><option value="Tecnico">Técnicos</option></select>}{['receitas','despesas'].includes(view) && periodControl}</div></div><div className="table-wrap"><table><thead><tr>{columns[view].map(key => <th key={key}>{fieldLabels[key] || (key === 'Id' ? 'Número':key === 'IdAutor' ? 'Autor':key)}</th>)}<th>Situação</th><th>Ações</th></tr></thead><tbody>{filtered.map(row => <tr key={row.Id} onClick={() => open(row)}>{columns[view].map(key => <td key={key}>{referenceLabel(key,row[key])}</td>)}<td><span className={`badge ${row.Ativo ? 'good':'muted'}`}>{row.Ativo ? 'Ativo':'Inativo'}</span></td><td><button className="text-button" onClick={e => { e.stopPropagation(); open(row) }}>Ver detalhes</button>{view === 'os' && !client && row.Status === 'Concluída' && row.Ativo && <button className="text-button" onClick={e => { e.stopPropagation(); setSelected(row); setForm({ data:today(), forma:'Pix' }); setModal('pay') }}>Registrar pagamento</button>}</td></tr>)}</tbody></table></div>{!filtered.length && !busy && <div className="empty"><strong>Nenhum registro encontrado</strong><p>Cadastre um registro ou ajuste os filtros.</p></div>}</section>}
+      {['perfil','assistencia'].includes(view) && <section className="panel narrow"><form onSubmit={saveProfile}><div className="form-grid">{(view === 'perfil' ? ['Nome','Email','Celular']:['Nome','Email','Telefone','Logradouro','Numero','Complemento','Bairro','Cep','Cidade','Estado']).map(renderField)}</div><div className="actions"><button type="button" className="button secondary" onClick={() => go('inicio')}>Cancelar</button>{view === 'perfil' && <button type="button" className="button danger-ghost" onClick={() => { setForm({ senha:'' }); setModal('delete-profile') }}>Desativar perfil</button>}<button className="button primary" disabled={busy}>Salvar alterações</button></div></form></section>}
+      {view === 'dashboard' && <><section className="panel">{periodControl}<div className="metrics"><div className="metric"><span>RECEITAS</span><strong>{money(summary?.receitas)}</strong></div><div className="metric"><span>DESPESAS</span><strong>{money(summary?.despesas)}</strong></div><div className="metric"><span>SALDO</span><strong>{money(summary?.saldo)}</strong></div></div><h2>Ordens de serviço por status</h2>{Object.entries(summary?.porStatus || {}).map(([key,value]) => <div className="tenant-status-row" key={key}><span>{key}</span><meter min="0" max={Math.max(1,...Object.values(summary.porStatus))} value={value} /><strong>{value}</strong></div>)}</section></>}
+      {view === 'relatorios' && <section className="panel"><h2>Exportar dados autorizados</h2><p>As exportações incluem os dados acessíveis ao seu perfil. O período se aplica às receitas e despesas.</p>{periodControl}<div className="quick-grid">{['os','solicitacoes', ...(manager ? ['receitas','despesas','fornecedores']:[])].map(key => <button key={key} onClick={async () => { const result = await run(() => request(`/relatorios/${key}?status=todos&${params}`)); if (result?.length) csv(result,key); else if (result) setNotice('Não há registros para exportar.') }}><strong>{labels[key]}</strong><small>Exportar CSV</small></button>)}</div></section>}
+      {view === 'chat' && <section className="panel tenant-chat"><p className="helper">Consultas aos dados atuais da assistência. Experimente perguntar sobre OS, solicitações ou estoque.</p><div className="chat-messages" role="log" aria-live="polite">{messages.map((message,i) => <div key={i} className={`chat-message ${message.role}`}><strong>{message.role === 'user' ? 'Você':'Assistente Ergon'}</strong><p>{message.text}</p>{message.source && <small>{message.source}</small>}</div>)}</div><form className="chat-input" onSubmit={ask}><input aria-label="Mensagem ao assistente" placeholder="Quantas OS estão abertas?" maxLength={1000} value={question} onChange={e => setQuestion(e.target.value)} required /><button className="button primary" disabled={busy}>Enviar</button></form></section>}
+      </main>
+    </div>
+    {modal && <div className="modal-backdrop"><section className="modal tenant-modal" role="dialog" aria-modal={!auxModal} aria-hidden={auxModal ? true : undefined} inert={auxModal ? true : undefined} aria-label={modal === 'pay' ? 'Registrar pagamento':modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} de ${labels[view]}`:'Confirmar operação'}><div className="modal-head"><h2>{modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} · ${labels[view]}`:modal === 'pay' ? `Pagamento da OS #${selected.Id}`:modal === 'invite' ? 'Convidar usuário':modal === 'delete-profile' ? 'Desativar perfil':'Desativar registro'}</h2><button className="close" aria-label="Fechar" onClick={() => setModal(null)}>×</button></div>
+      {error && <div className="alert error" role="alert">{error}</div>}
+      {modal === 'edit' && <><form onSubmit={save}><fieldset disabled={busy || !editable} className="tenant-fieldset">
+        {view === 'os' && !selected ? <>
+          <h3>1. Cliente</h3><label className="tenant-check"><input type="checkbox" checked={!newClient} onChange={e => { setNewClient(!e.target.checked); change('IdCliente',''); change('IdDispositivo','') }} />Cliente já cadastrado</label><div className="form-grid">{newClient ? ['ClienteNome','ClienteEmail','ClienteConfirmacaoEmail','ClienteCelular'].map((key,i) => <Field key={key} name={key} label={['Nome','Email','Confirme o email','Celular'][i]} value={form[key]} onChange={v => change(key,v)} />):renderField('IdCliente')}</div>
+          <h3>2. Dispositivo</h3>{!newClient && <label className="tenant-check"><input type="checkbox" checked={!newDevice} onChange={e => { setNewDevice(!e.target.checked); change('IdDispositivo','') }} />Dispositivo já cadastrado</label>}<div className="form-grid">{newClient || newDevice ? ['DispositivoMarca','DispositivoModelo','DispositivoTipo'].map((key,i) => <Field key={key} name={key} label={['Marca','Modelo','Tipo'][i]} value={form[key]} onChange={v => change(key,v)} />):renderField('IdDispositivo')}</div>
+          {manager && <><h3>3. Responsável</h3>{renderField('IdResponsavel')}</>}<h3>{manager ? '4':'3'}. Ordem de serviço</h3><div className="form-grid">{fields.os.filter(k => !['IdCliente','IdDispositivo','IdResponsavel','Status'].includes(k)).map(renderField)}</div>
+        </> : <div className="form-grid">{fields[view]?.map(renderField)}{view === 'clientes' && selected && <p className="helper">A troca do email exige confirmação pelo link enviado ao novo endereço. O cadastro atual será mantido até a confirmação.</p>}{view === 'clientes' && !selected && <><Field name="ConfirmacaoEmail" label="Confirme o email" value={form.ConfirmacaoEmail} onChange={v => change('ConfirmacaoEmail',v)} /></>}</div>}
+        </fieldset>
+        {view === 'os' && selected && <div className="tenant-order-info"><h3>Dados do atendimento</h3><p>Cliente: {selected.Cliente?.Nome} · {selected.Cliente?.Celular}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo}</p><p>Total: <strong>{money(Number(selected.ValorMaoObra) + Number(selected.ValorPeca))}</strong></p>{selected.Pagamento && <p>Pago em {selected.Pagamento.Data} por {selected.Pagamento.Forma} · {money(selected.Pagamento.Valor)}</p>}</div>}
+        <div className="actions">{selected && editable && !(view === 'pecas' && !manager) && <button type="button" className="button danger-ghost" onClick={() => setModal('delete')}>Desativar</button>}<button type="button" className="button secondary" onClick={() => setModal(null)}>{editable ? 'Cancelar':'Fechar'}</button>{editable && <button className="button primary" disabled={busy}>{selected ? 'Salvar alterações':view === 'os' ? 'Gerar OS':'Cadastrar'}</button>}</div></form>
+        {view === 'solicitacoes' && selected && <div className="tenant-replies"><h3>Respostas</h3>{selected.Respostas?.map(r => <div className="chat-message assistant" key={r.Id}><strong>{r.Autor}</strong><p>{r.Mensagem}</p><small>{r.CriadoEm}</small></div>)}{selected.Ativo && !['Concluída','Cancelada'].includes(selected.Status) && <><label className="field"><span>Sua resposta</span><textarea value={reply} onChange={e => setReply(e.target.value)} maxLength={4000} /></label><button className="button primary" disabled={busy || !reply.trim()} onClick={doReply}>Responder</button></>}</div>}
+      </>}
+      {modal === 'invite' && <form onSubmit={invite}><Field name="Email" value={form.email} onChange={v => change('email',v)} /><Choice label="Tipo de usuário" value={form.tipo} onChange={v => change('tipo',v)} options={[{value:'Gerente',label:'Gerente'},{value:'Tecnico',label:'Técnico'}]} /><div className="actions"><button type="button" className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary" disabled={busy}>Enviar convite</button></div></form>}
+      {modal === 'delete' && <><p>Confirma a desativação deste registro? O histórico será preservado.</p><div className="actions"><button className="button secondary" onClick={() => setModal('edit')}>Cancelar</button><button className="button danger" disabled={busy} onClick={deactivate}>Confirmar desativação</button></div></>}
+      {modal === 'pay' && <form onSubmit={pay}><p>Valor total: <strong>{money(Number(selected.ValorMaoObra)+Number(selected.ValorPeca))}</strong></p><Field name="Data" value={form.data} onChange={v => change('data',v)} /><Choice label="Forma de pagamento" value={form.forma} onChange={v => change('forma',v)} options={['Pix','Dinheiro','Cartão de crédito','Cartão de débito','Transferência'].map(value => ({value,label:value}))} /><div className="actions"><button type="button" className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary" disabled={busy}>Pagar</button></div></form>}
+      {modal === 'delete-profile' && <><p>Informe sua senha para desativar seu vínculo com esta assistência.</p><label className="field"><span>Senha atual</span><input type="password" value={form.senha} onChange={e => change('senha',e.target.value)} /></label><div className="actions"><button className="button secondary" onClick={() => { setModal(null); refresh() }}>Cancelar</button><button className="button danger" disabled={busy} onClick={async () => { const result = await run(() => request('/perfil',{method:'DELETE',data:form})); if (result) onSession(null) }}>Confirmar desativação</button></div></>}
+    </section></div>}
+    {auxModal && <div className="modal-backdrop"><section className="modal tenant-modal" role="dialog" aria-modal="true" aria-label={auxModal === 'solicitacoes' ? 'Solicitar peça':'Cadastrar fornecedor'}><div className="modal-head"><h2>{auxModal === 'solicitacoes' ? 'Solicitar peça':'Cadastrar fornecedor'}</h2><button className="close" aria-label="Fechar" onClick={() => setAuxModal(null)}>×</button></div>{error && <div className="alert error" role="alert">{error}</div>}<form onSubmit={saveAux}><div className="form-grid">{(auxModal === 'solicitacoes' ? ['Assunto','DescricaoPeca','Descricao']:['Nome','Email','Telefone']).map(key => <Field key={key} name={key} value={auxForm[key]} onChange={value => setAuxForm(old => ({...old,[key]:value}))} />)}</div><div className="actions"><button type="button" className="button secondary" onClick={() => setAuxModal(null)}>Cancelar</button><button className="button primary" disabled={busy}>{auxModal === 'solicitacoes' ? 'Enviar solicitação':'Cadastrar fornecedor'}</button></div></form></section></div>}
+  </div>
+}

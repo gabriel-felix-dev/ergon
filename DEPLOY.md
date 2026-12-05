@@ -2,6 +2,48 @@
 
 Este roteiro foi escrito para quem **nunca publicou um sistema**. Siga a ordem e pare em cada conferência antes de avançar. Os nomes dos botões da Cloudflare e do Supabase podem mudar um pouco; procure o texto equivalente indicado aqui.
 
+## Atualizar o sistema já publicado para a versão multi-tenant
+
+Este é o caminho para a atualização de 05/12/2026. O código passa a incluir as áreas de gerente, técnico e cliente. **O Supabase precisa receber a migração antes da publicação desta API e deste frontend.** A migração conserva as tabelas administrativas e seus registros; não execute novamente o script de criação em um banco existente.
+
+1. Faça uma exportação/backup do banco atual e confira se consegue restaurá-la em um banco de teste. O sistema online continuará com os dados atuais até que você publique a atualização.
+2. No computador, abra `data-base/script/migracao-001-multi-tenant.sql`. No projeto correto do Supabase, entre em **SQL Editor → New query**, cole o arquivo inteiro e clique em **Run**, uma única vez. O arquivo usa uma transação: se houver erro, investigue antes de continuar. Ele acrescenta os dados operacionais, protege as tabelas novas com RLS e cadastra os planos Básico (R$ 300) e Premium (R$ 500).
+3. Confira no **Table Editor** as novas tabelas: `ClienteConta`, `ClienteAssistencia`, `Dispositivo`, `Fornecedor`, `Peca`, `OrdemServico`, `PagamentoOS`, `Lancamento`, `Solicitacao`, `RespostaSolicitacao` e `TokenAssistencia`. Em `PlanoAssinatura`, confira a coluna `Categoria`: `Basico` ou `Premium`. Os planos anteriores ficam como `Basico`, exceto os que já têm “premium” no nome. Revise as categorias com o Master antes de usar as permissões em produção.
+4. No PowerShell, entre na pasta da API e confira o empacotamento:
+
+   ```powershell
+   Set-Location 'D:\Dev - Falculdade\ergon\back-end'
+   wsl --distribution Ubuntu -- bash -lc 'uv run pywrangler deploy --dry-run --secrets-file .env.production'
+   ```
+
+   Esse comando prepara `.wrangler/runtime` automaticamente, incluindo somente os módulos usados pela API e as dependências. Scripts de manutenção, testes, configurações privadas e ambientes virtuais ficam fora do pacote. `--dry-run` não publica.
+
+5. Para disponibilizar a API atualizada, execute:
+
+   ```powershell
+   wsl --distribution Ubuntu -- bash -lc 'uv run pywrangler deploy --secrets-file .env.production'
+   ```
+
+6. Depois do sucesso da API, envie o frontend para a branch de produção configurada no Pages. Mantenha `VITE_API_URL` apontando para o Worker. Aguarde o novo build terminar. Fazer merge entre branches é necessário somente se o Pages acompanha uma branch diferente daquela que contém estas mudanças.
+7. Abra o site atualizado. Para administradores, selecione **Administração Ergon**. Para gerentes, técnicos e clientes, selecione **Assistência (gerente, técnico ou cliente)**. O gerente já cadastrado mantém seu email e senha. Se aparecer mais de um vínculo, escolha a assistência desejada.
+8. Entre como Master, confira os planos e faça um convite de teste de assistência. Depois, como gerente, convide um técnico, crie uma OS, configure a primeira senha do cliente pelo email, altere o status, conclua a OS e registre o pagamento. Confira a notificação ao cliente e a receita automática. No Básico, fornecedores, lançamentos financeiros, relatórios analíticos e chat devem permanecer bloqueados; no Premium, ficam disponíveis conforme o perfil.
+9. Na Cloudflare, abra **ergon-api → Settings → Triggers / Cron Triggers** e confira `0 12 * * *`. O Worker verifica diariamente às 12h UTC (9h de Brasília) se chegou o dia 15 e emite as cobranças ainda não geradas. Confira a execução em **Observability / Logs** e a lista de cobranças; o empacotamento local não valida a execução do Cron na Cloudflare. A configuração segue os [Cron Triggers da Cloudflare](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
+
+### Habilitar IA generativa no chat Premium
+
+O chat já funciona sem serviço externo para consultas diretas sobre OSs, solicitações, estoque e, para gerentes, financeiro do mês. A interface informa quando a resposta vem de consulta direta.
+
+Para habilitar respostas geradas por IA, use uma conta da API OpenAI com faturamento e um modelo autorizado nessa conta. Acrescente ao arquivo privado `back-end/.env.production`:
+
+```dotenv
+CHATBOT_API_KEY="SUA_CHAVE_PRIVADA_DA_API_OPENAI"
+CHATBOT_MODEL="ID_DO_MODELO_HABILITADO_NA_SUA_CONTA"
+```
+
+Substitua os dois valores. Mantenha essas informações no backend, nunca em variáveis `VITE_`. Publique novamente `ergon-api` usando `--secrets-file .env.production`. A chave não deve ser enviada ao chat ou ao GitHub. A integração usa a [API Responses](https://developers.openai.com/api/reference/resources/responses/methods/create), com `store: false`, e envia apenas a pergunta e um resumo dos dados autorizados para o perfil. O técnico não recebe o resumo financeiro. O assistente consulta informações e não altera registros. As chamadas de IA têm cobrança pelo provedor e precisam ser ensaiadas com a chave configurada.
+
+Sem as duas configurações, o chat permanece no modo de consulta direta. A integração externa foi verificada com respostas simuladas; uma resposta real do provedor depende da conta e da chave configuradas.
+
 ## Entenda o que será publicado
 
 O Ergon tem três partes, em três lugares:
@@ -20,7 +62,7 @@ Pessoa abre o endereço do Pages
 
 **O comando de publicação do back-end é executado no seu computador, mas envia o programa para a Cloudflare.** Quando o comando terminar, a API estará hospedada no Workers. Seu computador poderá ser desligado. Nesta primeira publicação, você não precisa criar um Worker vazio pelo botão **Create** no painel: o comando cria/publica o Worker `ergon-api`.
 
-Neste computador, a branch `prototipo-local-sistema-ergon` **já foi enviada ao GitHub**, e o Ubuntu/WSL já tem `uv` e Node.js. O arquivo privado `back-end/.env.production` **ainda não existe**: você o criará abaixo. Pelas capturas anteriores, o projeto Supabase já foi criado e estava `Healthy`; confirme se as tabelas foram criadas antes de executar qualquer SQL novamente. Ainda não há confirmação de que a API ou o Pages estejam publicados.
+Para uma instalação nova, use os passos abaixo. Se o Pages, a API e o banco já estão publicados, siga a seção de atualização acima. Verifique a branch configurada no Pages e os arquivos privados que já existem antes de copiar exemplos sobre eles.
 
 ### O que deixar aberto
 
@@ -49,6 +91,8 @@ Neste computador, a branch `prototipo-local-sistema-ergon` **já foi enviada ao 
 2. No Bloco de Notas, pressione `Ctrl+A` para selecionar tudo e `Ctrl+C` para copiar.
 3. No navegador, no projeto Supabase, clique em **SQL Editor** no menu esquerdo e depois em **New query** (nova consulta). Clique dentro da área de texto, pressione `Ctrl+V` e confira se o script inteiro foi colado.
 4. Clique em **Run**. Espere a execução terminar. Se aparecer erro em vermelho, não continue: copie **apenas o texto do erro**, sem senhas, para investigar. Se terminar sem erro, volte ao **Table Editor** e confirme as sete tabelas.
+
+5. Em um banco novo, execute depois `data-base/script/migracao-001-multi-tenant.sql`, também pelo SQL Editor, uma única vez. Ele acrescenta as tabelas operacionais descritas na seção de atualização. O código atual depende dessa migração.
 
 ### 1.1b. Aplicar a proteção das tabelas
 
@@ -354,10 +398,10 @@ Por exemplo, se o deploy mostrou `https://ergon-api.exemplo.workers.dev`, coloqu
 - **Alterou apenas o frontend?** Faça commit e `git push` para a branch de produção escolhida no Pages. O Pages fará um novo build automaticamente. Você pode mudar a branch de produção depois em **Pages → Settings → Build → Branch control**; a troca não faz merge de código.
 - **Alterou o back-end?** No PowerShell, entre em `back-end` e repita `wsl --distribution Ubuntu -- bash -lc 'uv run pywrangler deploy --secrets-file .env.production'`. Fazer apenas `git push` não atualiza esse Worker no fluxo deste guia.
 - **Alterou o envio de email ou a senha de aplicativo?** Na pasta `back-end`, repita o passo **3.2.2** para atualizar o Worker privado `ergon-mailer`. Se mudar o remetente ou a URL do frontend, publique também `ergon-api`.
-- **Alterou os dois?** Envie o frontend ao GitHub, publique o Worker pelo comando e teste o login novamente. Se mudar a URL do Worker, atualize `VITE_API_URL` no Pages e faça um novo deploy do Pages.
+- **Alterou os dois?** Aplique primeiro qualquer migração necessária, publique a API e depois envie o frontend à branch do Pages. Se mudar a URL do Worker, atualize `VITE_API_URL` no Pages e faça um novo deploy do Pages.
 - **Alterou o esquema do banco?** Prepare uma migração SQL específica e uma exportação/backup antes de aplicá-la. **Não execute `script-ergon.sql` novamente em produção.** O plano Free do Supabase não fornece backups automáticos para download; uma exportação com `pg_dump` ou um plano com backups precisa ser planejado antes de mudanças estruturais.
 - O projeto Free do Supabase [pode pausar após baixa atividade](https://supabase.com/docs/guides/platform/free-project-pausing). Entre no sistema e faça um teste completo antes da apresentação de **10/12**; se estiver pausado, abra o projeto no painel Supabase e use **Resume project**.
-- A emissão mensal de cobranças é acionada pela API após o dia 15 quando um administrador abre Início, Cobranças ou Dashboard. `generate_charges.py` não vira um agendamento automaticamente. Se precisar de emissão sem acessos ao sistema, configure um agendador separado.
+- A emissão mensal usa o Cron Trigger diário do Worker, a partir do dia 15, e também pode ser acionada ao abrir as telas administrativas. Confira a presença do gatilho e seus logs depois da publicação. O comando local `generate_charges.py` continua disponível para manutenção.
 - Os links de **preview** do Pages usam outro subdomínio. Para testar previews com a API sem afetar a produção, crie Worker e banco de teste próprios e configure a origem correspondente.
 
 ## Resumo dos endereços que você deve guardar

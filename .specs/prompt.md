@@ -1,4 +1,4 @@
-> **Atualização de escopo (29/11/2026):** a solicitação mais recente substitui a demonstração operacional descrita abaixo pela visão dos administradores. Consulte `.specs/IDEIA.md` para o escopo atual. Mantenha a stack e as regras didáticas e de banco deste documento.
+> **Atualização de escopo (05/12/2026):** a solicitação mais recente inclui a administração e a operação multi-tenant de gerente, técnico e cliente conforme a idealização na branch `documentacao`, além do chat de consulta confirmado pelo responsável. Consulte `.specs/IDEIA.md` para o escopo atual. Mantenha a stack e as regras didáticas e de banco deste documento; os recortes antigos abaixo são históricos.
 
 # Instruções do projeto Ergon — demonstração acadêmica local
 

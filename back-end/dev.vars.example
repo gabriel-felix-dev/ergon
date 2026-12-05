@@ -10,3 +10,6 @@ MAIL_USE_TLS="true"
 MAIL_USERNAME="usuario-smtp"
 MAIL_PASSWORD="senha-smtp"
 MAIL_DEFAULT_SENDER="ergon@seudominio.com"
+# Opcionais: sem estas variáveis, o chat usa consultas diretas aos dados (sem IA generativa).
+# CHATBOT_API_KEY="chave-da-api-openai"
+# CHATBOT_MODEL="modelo-habilitado-na-sua-conta"

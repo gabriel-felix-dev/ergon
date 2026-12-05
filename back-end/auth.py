@@ -101,13 +101,16 @@ def login(email, password):
 
 def public_user(user):
     return {'id': user['Id'], 'nome': user['Nome'], 'email': user['Email'],
-            'celular': user.get('Celular'), 'master': user['Master'], 'tipo': user['Tipo']}
+            'celular': user.get('Celular'), 'master': user['Master'], 'tipo': user['Tipo'], 'kind': 'admin'}
 
 
 def principal(token):
     try:
         payload = jwt.decode(token, secret(), algorithms=['HS256'],
                              options={'require': ['sub', 'kind', 'version', 'iat', 'exp']})
+        if payload['kind'] == 'tenant':
+            from tenant_auth import principal as tenant_principal
+            return tenant_principal(token)
         if payload['kind'] != 'admin':
             raise ValueError('tipo inválido')
         account_id = int(payload['sub'])
@@ -124,6 +127,9 @@ def principal(token):
 
 def logout(token):
     user = principal(token)
+    if user.get('kind') == 'tenant':
+        from tenant_auth import logout as tenant_logout
+        return tenant_logout(user)
     with transaction() as connection:
         execute(connection, '''UPDATE public."Administrador" SET "VersaoSessao" = "VersaoSessao" + 1
             WHERE "Id" = %s''', (user['id'],))

@@ -1,15 +1,16 @@
-# Pendências da área administrativa do Ergon
+# Pendências para disponibilizar a atualização multi-tenant
 
-Atualizado em 29/11/2026. A implementação corrente segue o escopo de `.specs/IDEIA.md`. As pendências do antigo protótipo operacional foram substituídas por esta lista; o histórico permanece no Git.
+Atualizado em 05/12/2026. O escopo implementado está em `IDEIA.md` e os resultados de verificação em `VERSION.md`.
 
-## Para a demonstração local
+## Ambiente publicado
 
-- Configurar um PostgreSQL da demonstração com `data-base/script/script-ergon.sql` e guardar `DATABASE_URL` fora do Git.
-- Configurar uma conta SMTP para entrega real de convites e recuperação e executar a jornada no navegador com os emails da apresentação.
-- Definir valores dos planos de assinatura com o responsável e cadastrá-los como Master.
-- Configurar um agendador diário para `back-end/generate_charges.py` se a emissão no dia 15 precisar acontecer sem nenhum administrador acessar o sistema.
-- Validar a apresentação visual e os filtros em navegador real. A compilação do frontend e o teste de integração da API passaram, mas não substituem essa verificação.
+- Conferir backup/restauração e aplicar `data-base/script/migracao-001-multi-tenant.sql`, uma vez, no banco publicado.
+- Revisar a categoria dos planos existentes e os valores antes da demonstração; o documento define Básico R$ 300 e Premium R$ 500.
+- Publicar a API e depois o frontend, seguindo `DEPLOY.md`, e confirmar o Cron Trigger e uma execução nos logs da Cloudflare.
+- Ensaiar convites, primeira senha, recuperação e notificações de status com SMTP real no ambiente atualizado. Os testes desta alteração usam captura local.
+- Para IA generativa, escolher/configurar `CHATBOT_MODEL` e `CHATBOT_API_KEY` no backend e testar a conta do provedor. O chat por consulta direta já independe dessas configurações.
+- Retestar com os dados da apresentação antes de 10/12. A versão final numerada será definida ao término das alterações solicitadas pelo responsável.
 
-## Evolução futura
+## Decisões que dependem do responsável
 
-A operação interna das assistências para gerente, técnico e cliente é outra etapa. O documento na branch `documentacao` encerra essa seção de modo incompleto, portanto suas regras precisarão ser concluídas antes da implementação.
+O uso do chat para consultas por gerente e técnico foi confirmado. A escolha da conta, modelo e limite de gastos do provedor de IA ainda depende de configuração pelo responsável; nenhuma chave deve ser enviada ao chat ou ao repositório.

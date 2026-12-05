@@ -5,6 +5,7 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import pg8000.exceptions
+import jwt
 from flask import Flask, jsonify, request
 from flask.json.provider import DefaultJSONProvider
 from flask_mail import Mail, Message
@@ -13,6 +14,8 @@ import auth
 from config import setting, worker_env
 from db import DatabaseConfigurationError, DatabaseUnavailableError
 import services
+import tenant_auth
+import tenant_services
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024
@@ -95,6 +98,8 @@ def bearer():
 
 def actor(master=False):
     user = auth.principal(bearer())
+    if user.get('kind') != 'admin':
+        raise auth.AccessError('Acesso restrito à administração Ergon', 403)
     if master:
         services.require_master(user)
     return user
@@ -127,7 +132,10 @@ def send_link(target, kind, token):
     param = 'redefinir' if kind == 'Recuperacao' else 'convite'
     url = f'{base}/?{param}={quote(token)}'
     subject = 'Recuperação de senha — Ergon' if kind == 'Recuperacao' else 'Convite para cadastro — Ergon'
-    body_text = f'Acesse o link para continuar no Ergon:\n{url}\n'
+    send_message(target, subject, f'Acesse o link para continuar no Ergon:\n{url}\n')
+
+
+def send_message(target, subject, body_text):
     try:
         if worker_env() is None:
             mail.send(Message(subject, recipients=[target], body=body_text))
@@ -146,10 +154,28 @@ def health():
     return {'status': 'ok'}
 
 
+@app.post('/api/interno/cobrancas')
+def scheduled_charges():
+    try:
+        payload = jwt.decode(bearer(), auth.secret(), algorithms=['HS256'], options={'require':['kind','iat','exp']})
+        if payload['kind'] != 'cron':
+            raise ValueError()
+    except (jwt.InvalidTokenError, ValueError):
+        raise auth.AccessError('Acesso não autorizado ao agendamento', 401) from None
+    return services.generate_due_charges()
+
+
 @app.post('/api/auth/login')
 def login():
     data = body()
+    if data.get('area') == 'assistencia':
+        return tenant_auth.login(services.email_value(data), services.password_value(data))
     return auth.login(services.email_value(data), services.password_value(data))
+
+
+@app.post('/api/auth/selecionar-assistencia')
+def select_tenant():
+    return tenant_auth.choose(body())
 
 
 @app.post('/api/auth/logout')
@@ -160,26 +186,35 @@ def logout():
 
 @app.get('/api/auth/me')
 def me():
-    return actor()
+    return auth.principal(bearer())
 
 
 @app.post('/api/auth/recuperar')
 def recover():
-    return services.recover_password(body(), send_link)
+    data = body()
+    if data.get('area') == 'assistencia':
+        return tenant_auth.recover(data, send_link)
+    return services.recover_password(data, send_link)
 
 
 @app.post('/api/auth/redefinir/<token>')
 def reset(token):
+    if token.startswith('op.'):
+        return tenant_auth.reset(token, body())
     return services.reset_password(token, body())
 
 
 @app.get('/api/convites/<token>')
 def invitation(token):
+    if token.startswith('op.'):
+        return tenant_auth.invitation(token)
     return services.invitation(token)
 
 
 @app.post('/api/convites/<token>/aceitar')
 def accept_invitation(token):
+    if token.startswith('op.'):
+        return tenant_services.accept_invite(token, body()), 201
     return services.accept_invite(token, body()), 201
 
 
@@ -300,6 +335,85 @@ def update_profile():
 @app.delete('/api/me')
 def delete_profile():
     return services.deactivate_profile(actor(), body())
+
+
+def tenant_actor():
+    user = auth.principal(bearer())
+    if user.get('kind') != 'tenant':
+        raise auth.AccessError('Acesso restrito aos usuários da assistência', 403)
+    return user
+
+
+@app.get('/api/operacao/resumo')
+def tenant_overview():
+    return tenant_services.overview(tenant_actor())
+
+
+@app.get('/api/operacao/opcoes')
+def tenant_lookups():
+    return tenant_services.lookups(tenant_actor())
+
+
+@app.get('/api/operacao/dashboard')
+def tenant_dashboard():
+    return tenant_services.dashboard(tenant_actor(), request.args)
+
+
+@app.route('/api/operacao/assistencia', methods=['GET', 'PUT'])
+def tenant_business():
+    return tenant_services.business(tenant_actor(), body() if request.method == 'PUT' else None)
+
+
+@app.route('/api/operacao/perfil', methods=['GET', 'PUT', 'DELETE'])
+def tenant_profile():
+    return tenant_services.profile(tenant_actor(), body() if request.method != 'GET' else None, request.method == 'DELETE', send_link)
+
+
+@app.post('/api/operacao/convites')
+def tenant_invite():
+    return tenant_services.invite(tenant_actor(), body(), send_link), 201
+
+
+@app.post('/api/operacao/chat')
+def tenant_chat():
+    return tenant_services.chat(tenant_actor(), body())
+
+
+@app.get('/api/operacao/relatorios/<resource>')
+def tenant_report(resource):
+    user = tenant_actor()
+    tenant_services.premium(user)
+    if resource not in ('os','solicitacoes','receitas','despesas','fornecedores'):
+        raise services.RuleError('Relatório não encontrado', 404)
+    return jsonify(tenant_services.listing(user, resource, request.args))
+
+
+@app.route('/api/operacao/<resource>', methods=['GET', 'POST'])
+def tenant_collection(resource):
+    user = tenant_actor()
+    if request.method == 'GET':
+        return jsonify(tenant_services.listing(user, resource, request.args))
+    return tenant_services.save(user, resource, body(), send_link=send_link, send_message=send_message), 201
+
+
+@app.route('/api/operacao/<resource>/<int:record_id>', methods=['GET', 'PUT', 'DELETE'])
+def tenant_record(resource, record_id):
+    user = tenant_actor()
+    if request.method == 'GET':
+        return tenant_services.detail(user, resource, record_id)
+    if request.method == 'DELETE':
+        return tenant_services.deactivate(user, resource, record_id)
+    return tenant_services.save(user, resource, body(), record_id, send_link, send_message)
+
+
+@app.post('/api/operacao/os/<int:order_id>/pagamento')
+def tenant_payment(order_id):
+    return tenant_services.pay(tenant_actor(), order_id, body(), send_message)
+
+
+@app.post('/api/operacao/solicitacoes/<int:request_id>/respostas')
+def tenant_reply(request_id):
+    return tenant_services.reply(tenant_actor(), request_id, body()), 201
 
 
 if __name__ == '__main__':

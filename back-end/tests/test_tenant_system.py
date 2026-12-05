@@ -1,0 +1,276 @@
+"""Integração real com PostgreSQL descartável: isolamento, perfis e regras da operação."""
+import os
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+from urllib.parse import urlparse
+
+import app as api_app
+import auth
+from db import execute, one, transaction
+
+PASSWORD = 'Teste1!a'
+
+
+class TenantSystemTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        url = urlparse(os.environ.get('DATABASE_URL', ''))
+        if url.path != '/ergon_tenant_test' or url.hostname not in ('127.0.0.1', 'localhost'):
+            raise RuntimeError('Use somente PostgreSQL LOCAL descartável ergon_tenant_test')
+        cls.digest = auth.password_hash(PASSWORD)
+
+    def setUp(self):
+        self.client = api_app.app.test_client()
+        self.sent = []
+        self.notifications = []
+        for name, target in (('send_link', self.sent), ('send_message', self.notifications)):
+            p = patch.object(api_app, name, side_effect=lambda *args, target=target: target.append(args))
+            p.start(); self.addCleanup(p.stop)
+        with transaction() as c:
+            execute(c, '''TRUNCATE public."AssistenciaTecnica",public."Administrador",public."PlanoAssinatura",public."ClienteConta" RESTART IDENTITY CASCADE''')
+            execute(c, '''INSERT INTO public."PlanoAssinatura" ("Nome","ValorMensal","Categoria") VALUES ('Premium',500,'Premium'),('Básico',300,'Basico')''')
+            for i in (1,2):
+                execute(c, '''INSERT INTO public."AssistenciaTecnica" ("Nome","Documento","Email","Telefone","Endereco","IdPlanoAssinatura")
+                    VALUES (%s,%s,%s,'11999999999','Rua Teste',%s)''', (f'Oficina {i}', f'doc-{i}', f'oficina{i}@test.local', i))
+            for tenant, name, role in ((1,'gerente1','Gerente'),(2,'gerente2','Gerente'),(1,'tecnico1','Tecnico'),(1,'tecnico2','Tecnico')):
+                execute(c, '''INSERT INTO public."GerenteAssistencia" ("IdAssistenciaTecnica","Nome","Email","Celular","SenhaHash","Tipo","Cpf")
+                    VALUES (%s,%s,%s,'11999999999',%s,%s,'52998224725')''', (tenant,name,f'{name}@test.local',self.digest,role))
+            execute(c, '''INSERT INTO public."Administrador" ("Nome","Email","Celular","SenhaHash","Master","Tipo") VALUES ('Master','master@test.local','11999999999',%s,TRUE,'Master')''', (self.digest,))
+        self.manager = self.login('gerente1')
+        self.other = self.login('gerente2')
+        self.tech = self.login('tecnico1')
+        self.tech2 = self.login('tecnico2')
+
+    def req(self, method, path, token=None, data=None, expected=None):
+        result = self.client.open('/api' + path, method=method, json=data, headers={'Authorization':f'Bearer {token}'} if token else {})
+        value = result.get_json(silent=True)
+        if expected is not None:
+            self.assertEqual(result.status_code, expected, value)
+        return result.status_code, value
+
+    def login(self, name):
+        return self.req('POST','/auth/login',data={'area':'assistencia','email':f'{name}@test.local','senha':PASSWORD},expected=200)[1]['token']
+
+    def order(self, token=None, **overrides):
+        data = {'cliente':{'nome':'Cliente Teste','email':'cliente@test.local','confirmacaoEmail':'cliente@test.local','celular':'11999999999'},
+                'dispositivo':{'marca':'Marca','modelo':'Modelo','tipo':'Notebook'},'IdResponsavel':3,
+                'Diagnostico':'Não liga','ValorMaoObra':'100.00','ValorPeca':'50.00','DataRecebimento':'2026-12-01','DataPrevista':'2026-12-09'}
+        data.update(overrides)
+        return self.req('POST','/operacao/os',token or self.manager,data,201)[1]
+
+    def test_tenant_and_admin_boundaries(self):
+        order = self.order()
+        oid = order['Id']
+        for method, suffix, payload in [('GET','',None),('PUT','',{'Diagnostico':'invadido'}),('DELETE','',None),('POST','/pagamento',{'data':'2026-12-05','forma':'Pix'})]:
+            self.req(method,f'/operacao/os/{oid}{suffix}',self.other,payload,404)
+        self.req('GET','/assistencias',self.manager,expected=403)
+        self.req('GET','/resumo',self.tech,expected=403)
+        admin = self.req('POST','/auth/login',data={'email':'master@test.local','senha':PASSWORD},expected=200)[1]['token']
+        self.req('GET','/operacao/os',admin,expected=403)
+        self.req('GET','/operacao/os',expected=401)
+        self.req('GET',f'/operacao/os/{oid}',self.tech,expected=200)
+        self.req('GET',f'/operacao/os/{oid}',self.tech2,expected=404)
+        self.req('PUT',f'/operacao/os/{oid}',self.tech,{'IdResponsavel':4},403)
+
+    def test_cross_tenant_foreign_keys_and_rollback(self):
+        order = self.order()
+        self.req('POST','/operacao/os',self.other,{**order,'IdCliente':order['IdCliente'],'IdDispositivo':order['IdDispositivo'],'IdResponsavel':2},400)
+        self.req('POST','/operacao/dispositivos',self.other,{'IdCliente':order['IdCliente'],'Marca':'X','Modelo':'Y','Tipo':'Z'},400)
+        with transaction() as c:
+            self.assertEqual(one(c,'SELECT COUNT(*) AS n FROM public."OrdemServico"')['n'],1)
+
+    def test_atomic_creation_and_first_password(self):
+        bad = {'cliente':{'nome':'X','email':'novo@test.local','confirmacaoEmail':'novo@test.local','celular':'11999999999'},
+               'dispositivo':{'marca':'X','modelo':'Y','tipo':'Notebook'},'IdResponsavel':2,'Diagnostico':'x','ValorMaoObra':'10',
+               'ValorPeca':'0','DataRecebimento':'2026-12-01','DataPrevista':'2026-12-05'}
+        self.req('POST','/operacao/os',self.manager,bad,400)
+        with transaction() as c:
+            self.assertEqual(one(c,'SELECT COUNT(*) AS n FROM public."ClienteConta"')['n'],0)
+        order = self.order()
+        token = self.sent[-1][2]
+        self.req('POST',f'/auth/redefinir/{token}',data={'senha':PASSWORD,'confirmacaoSenha':PASSWORD},expected=200)
+        self.req('POST',f'/auth/redefinir/{token}',data={'senha':PASSWORD,'confirmacaoSenha':PASSWORD},expected=404)
+        client = self.login('cliente')
+        self.req('GET',f'/operacao/os/{order["Id"]}',client,expected=200)
+        self.req('PUT',f'/operacao/os/{order["Id"]}',client,{'Status':'Cancelada'},403)
+        self.req('GET','/operacao/pecas',client,expected=403)
+        self.req('DELETE','/operacao/perfil',client,{'senha':PASSWORD},409)
+        # Outro cliente da mesma assistência não vê os dispositivos ou OSs deste.
+        with transaction() as c:
+            account = one(c, '''INSERT INTO public."ClienteConta" ("Email","SenhaHash") VALUES ('outro@test.local',%s) RETURNING "Id"''',(self.digest,))
+            execute(c, '''INSERT INTO public."ClienteAssistencia" ("IdAssistenciaTecnica","IdConta","Nome","Celular") VALUES (1,%s,'Outro','11999999999')''',(account['Id'],))
+        other_client = self.login('outro')
+        self.req('GET',f'/operacao/os/{order["Id"]}',other_client,expected=404)
+        self.req('GET',f'/operacao/dispositivos/{order["IdDispositivo"]}',other_client,expected=404)
+
+    def test_payment_is_idempotent_and_generates_revenue(self):
+        order = self.order()
+        self.req('POST',f'/operacao/os/{order["Id"]}/pagamento',self.manager,{'data':'2026-12-05','forma':'Pix'},409)
+        self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'Status':'Paga'},400)
+        self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'Status':'Concluída'},200)
+        self.assertEqual(len(self.notifications),1)
+        for expected in (200,409):
+            self.req('POST',f'/operacao/os/{order["Id"]}/pagamento',self.tech,{'data':'2026-12-05','forma':'Pix'},expected)
+        revenues = self.req('GET','/operacao/receitas?mes=12&ano=2026',self.manager,expected=200)[1]
+        self.assertEqual(len(revenues),1)
+        self.assertEqual(revenues[0]['Valor'],'150.00')
+        self.req('DELETE',f'/operacao/receitas/{revenues[0]["Id"]}',self.manager,expected=409)
+        self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'ValorMaoObra':'0'},409)
+
+    def test_basic_plan_and_role_permissions(self):
+        for resource in ('receitas','despesas','fornecedores','dashboard'):
+            self.req('GET',f'/operacao/{resource}',self.other,expected=403)
+        self.req('POST','/operacao/chat',self.other,{'mensagem':'OS abertas'},403)
+        self.req('POST','/operacao/pecas',self.tech,{'Nome':'X'},403)
+        self.req('GET','/operacao/clientes',self.tech,expected=403)
+        self.req('POST','/operacao/convites',self.other,{'email':'outro@test.local','tipo':'Gerente'},409)
+        for i in range(5):
+            email=f'techbasic{i}@test.local'
+            self.req('POST','/operacao/convites',self.other,{'email':email,'tipo':'Tecnico'},201)
+            token=self.sent[-1][2]
+            self.req('POST',f'/convites/{token}/aceitar',data={'nome':email,'email':email,'confirmacaoEmail':email,'celular':'11999999999','senha':PASSWORD,'confirmacaoSenha':PASSWORD},expected=201)
+        self.req('POST','/operacao/convites',self.other,{'email':'sexto@test.local','tipo':'Tecnico'},409)
+
+    def test_employee_pending_work_and_last_manager(self):
+        self.req('DELETE','/operacao/perfil',self.manager,{'senha':PASSWORD},409)
+        order=self.order()
+        self.req('DELETE','/operacao/usuarios/3',self.manager,expected=409)
+        self.req('PUT','/operacao/os/'+str(order['Id']),self.manager,{'Status':'Cancelada'},200)
+        self.req('DELETE','/operacao/usuarios/3',self.manager,expected=200)
+        self.req('GET','/auth/me',self.tech,expected=401)
+
+    def test_requests_and_replies_are_scoped(self):
+        request=self.req('POST','/operacao/solicitacoes',self.tech,{'Assunto':'Peça necessária','Descricao':'Preciso de tela','DescricaoPeca':'Tela'},201)[1]
+        rid=request['Id']
+        self.req('POST',f'/operacao/solicitacoes/{rid}/respostas',self.other,{'mensagem':'invasão'},404)
+        self.req('GET',f'/operacao/solicitacoes/{rid}',self.tech2,expected=404)
+        summary=self.req('GET','/operacao/resumo',self.manager,expected=200)[1]
+        self.assertEqual(summary['novasSolicitacoes'],1)
+        self.req('POST',f'/operacao/solicitacoes/{rid}/respostas',self.manager,{'mensagem':'Vou comprar'},201)
+        self.assertEqual(self.req('GET','/operacao/resumo',self.tech,expected=200)[1]['atualizadasSolicitacoes'],1)
+        self.req('DELETE',f'/operacao/solicitacoes/{rid}',self.tech,expected=409)
+        self.req('PUT',f'/operacao/solicitacoes/{rid}',self.tech,{'Status':'Concluída'},200)
+        self.req('DELETE',f'/operacao/solicitacoes/{rid}',self.tech,expected=200)
+
+    def test_inventory_reservation_and_release(self):
+        piece=self.req('POST','/operacao/pecas',self.manager,{'Nome':'Tela','Marca':'X','Modelo':'Y','Quantidade':1},201)[1]
+        order=self.order(IdPeca=piece['Id'])
+        self.assertEqual(self.req('GET',f'/operacao/pecas/{piece["Id"]}',self.tech,expected=200)[1]['Quantidade'],0)
+        self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'IdPeca':None},200)
+        self.assertEqual(self.req('GET',f'/operacao/pecas/{piece["Id"]}',self.tech,expected=200)[1]['Quantidade'],1)
+        self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'IdPeca':piece['Id']},200)
+        self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'Status':'Cancelada'},200)
+        self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'Status':'Cancelada'},200)
+        self.assertEqual(self.req('GET',f'/operacao/pecas/{piece["Id"]}',self.tech,expected=200)[1]['Quantidade'],1)
+        self.req('POST','/operacao/pecas',self.manager,{'Nome':'X','Marca':'X','Modelo':'X','Quantidade':1.5},400)
+
+    def test_recovery_and_logout_revoke_sessions(self):
+        self.req('POST','/auth/recuperar',data={'area':'assistencia','email':'gerente1@test.local'},expected=200)
+        token=self.sent[-1][2]
+        self.req('POST',f'/auth/redefinir/{token}',data={'senha':'Outra2!a','confirmacaoSenha':'Outra2!a'},expected=200)
+        self.req('GET','/auth/me',self.manager,expected=401)
+        token2=self.req('POST','/auth/login',data={'area':'assistencia','email':'gerente1@test.local','senha':'Outra2!a'},expected=200)[1]['token']
+        self.req('POST','/auth/logout',token2,expected=204)
+        self.req('GET','/auth/me',token2,expected=401)
+
+    def test_client_multiple_assistances_selection(self):
+        order=self.order()
+        token=self.sent[-1][2]
+        self.req('POST',f'/auth/redefinir/{token}',data={'senha':PASSWORD,'confirmacaoSenha':PASSWORD},expected=200)
+        self.order(self.other,IdResponsavel=2)
+        choices=self.req('POST','/auth/login',data={'area':'assistencia','email':'cliente@test.local','senha':PASSWORD},expected=200)[1]['assistencias']
+        self.assertEqual(len(choices),2)
+        chosen=self.req('POST','/auth/selecionar-assistencia',data={'ticket':choices[0]['ticket']},expected=200)[1]
+        self.assertEqual(chosen['usuario']['assistenciaId'],1)
+        self.req('POST','/auth/selecionar-assistencia',data={'ticket':chosen['token']},expected=401)
+        self.req('GET','/operacao/os',choices[0]['ticket'],expected=401)
+        self.req('GET',f'/operacao/os/{order["Id"]}',chosen['token'],expected=200)
+
+    def test_chat_respects_role_and_tenant(self):
+        self.order()
+        result=self.req('POST','/operacao/chat',self.tech,{'mensagem':'Quantas OS estão abertas?'},200)[1]
+        self.assertIn('1 OS',result['resposta'])
+        self.req('POST','/operacao/chat',self.tech,{'mensagem':'Qual é o saldo financeiro?'},403)
+        self.req('POST','/operacao/chat',self.manager,{'mensagem':'saldo financeiro'},200)
+
+    def test_stock_and_customer_os_rollback_on_email_failure(self):
+        from services import RuleError
+        with patch.object(api_app,'send_link',side_effect=RuleError('smtp offline',503)):
+            payload = {'cliente':{'nome':'X','email':'x@test.local','confirmacaoEmail':'x@test.local','celular':'11999999999'},
+                       'dispositivo':{'marca':'Marca','modelo':'Modelo','tipo':'Notebook'}, 'IdResponsavel':3,
+                       'Diagnostico':'Não liga','ValorMaoObra':'100','ValorPeca':'0','DataRecebimento':'2026-12-01','DataPrevista':'2026-12-05'}
+            self.req('POST','/operacao/os',self.manager,payload,503)
+        with transaction() as c:
+            self.assertEqual(one(c,'SELECT COUNT(*) AS n FROM public."ClienteConta"')['n'],0)
+
+    def test_plan_downgrade_preserves_limits(self):
+        with transaction() as c:
+            for i in range(4):
+                execute(c, '''INSERT INTO public."GerenteAssistencia" ("IdAssistenciaTecnica","Nome","Email","Celular","SenhaHash","Tipo")
+                    VALUES (1,'Técnico',%s,'11999999999',%s,'Tecnico')''',(f'extra{i}@test.local',self.digest))
+        admin=self.req('POST','/auth/login',data={'email':'master@test.local','senha':PASSWORD},expected=200)[1]['token']
+        self.req('PUT','/assistencias/1',admin,{'nome':'Oficina 1','documento':'doc-1','email':'oficina1@test.local','telefone':'11999999999','endereco':'Rua Teste','planoId':2},409)
+        self.req('PUT','/planos/1',admin,{'nome':'Premium','valorMensal':'500','categoria':'Basico'},409)
+        self.assertEqual(self.req('PUT','/planos/1',admin,{'nome':'Premium','valorMensal':'501'},200)[1]['Categoria'],'Premium')
+
+    def test_confirming_client_email_changes_only_one_membership(self):
+        order=self.order()
+        token=self.sent[-1][2]
+        self.req('POST',f'/auth/redefinir/{token}',data={'senha':PASSWORD,'confirmacaoSenha':PASSWORD},expected=200)
+        self.order(self.other,IdResponsavel=2)
+        choices=self.req('POST','/auth/login',data={'area':'assistencia','email':'cliente@test.local','senha':PASSWORD},expected=200)[1]['assistencias']
+        client=self.req('POST','/auth/selecionar-assistencia',data={'ticket':choices[0]['ticket']},expected=200)[1]['token']
+        profile=self.req('GET','/operacao/perfil',client,expected=200)[1]
+        self.req('PUT','/operacao/perfil',client,{**profile,'Email':'novocliente@test.local'},200)
+        change=self.sent[-1][2]
+        # Até confirmar, o email e a sessão antigos continuam válidos.
+        self.req('GET','/auth/me',client,expected=200)
+        self.req('POST',f'/auth/redefinir/{change}',data={'senha':PASSWORD,'confirmacaoSenha':PASSWORD},expected=200)
+        self.req('GET','/auth/me',client,expected=401)
+        self.assertEqual(self.login('novocliente') is not None,True)
+        old=self.req('POST','/auth/login',data={'area':'assistencia','email':'cliente@test.local','senha':PASSWORD},expected=200)[1]
+        self.assertEqual(old['usuario']['assistenciaId'],2)
+        self.req('GET',f'/operacao/os/{order["Id"]}',old['token'],expected=404)
+
+    def test_concurrent_payments_create_one_receipt(self):
+        order=self.order()
+        self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'Status':'Concluída'},200)
+        def worker(_):
+            with api_app.app.test_client() as client:
+                response=client.post(f'/api/operacao/os/{order["Id"]}/pagamento',json={'data':'2026-12-05','forma':'Pix'},headers={'Authorization':f'Bearer {self.manager}'})
+                return response.status_code
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            self.assertEqual(sorted(executor.map(worker,range(2))),[200,409])
+        with transaction() as c:
+            self.assertEqual(one(c,'SELECT COUNT(*) AS n FROM public."PagamentoOS"')['n'],1)
+            self.assertEqual(one(c,'SELECT COUNT(*) AS n FROM public."Lancamento"')['n'],1)
+
+    def test_chat_ia_receives_no_other_tenant_or_financial_data_for_technician(self):
+        self.order()
+        with patch.dict(os.environ,{'CHATBOT_API_KEY':'fake-test-key','CHATBOT_MODEL':'test-model'}), patch('chatbot.answer',return_value='Há 1 OS aberta.') as answer:
+            self.req('POST','/operacao/chat',self.tech,{'mensagem':'Resumo'},200)
+            context=answer.call_args.args[1]
+            self.assertNotIn('financeiroDoMes',context)
+            self.assertNotIn('Email',str(context))
+            self.assertEqual(context['resumo']['osAbertas'],1)
+
+    def test_financial_month_filter_and_report_permissions(self):
+        for when,value in (('2026-11-30','10'),('2026-12-01','20')):
+            self.req('POST','/operacao/receitas',self.manager,{'Nome':'Receita','Data':when,'Valor':value},201)
+        rows=self.req('GET','/operacao/receitas?mes=12&ano=2026',self.manager,expected=200)[1]
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['Valor'],'20.00')
+        self.req('GET','/operacao/relatorios/receitas',self.tech,expected=403)
+        self.req('GET','/operacao/relatorios/os',self.other,expected=403)
+        self.req('GET','/operacao/relatorios/os',self.tech,expected=200)
+        self.req('PUT',f'/operacao/receitas/{rows[0]["Id"]}',self.manager,{'Descricao':'Corrigido'},200)
+
+    def test_technician_can_edit_but_not_delete_or_create_parts(self):
+        piece=self.req('POST','/operacao/pecas',self.manager,{'Nome':'Tela','Marca':'X','Modelo':'Y','Quantidade':3},201)[1]
+        self.req('PUT',f'/operacao/pecas/{piece["Id"]}',self.tech,{'Quantidade':2},200)
+        self.req('DELETE',f'/operacao/pecas/{piece["Id"]}',self.tech,expected=403)
+
+
+if __name__ == '__main__':
+    unittest.main()
