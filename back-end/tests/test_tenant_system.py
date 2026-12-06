@@ -166,9 +166,29 @@ class TenantSystemTest(unittest.TestCase):
         self.assertEqual(summary['novasSolicitacoes'],1)
         self.req('POST',f'/operacao/solicitacoes/{rid}/respostas',self.manager,{'mensagem':'Vou comprar'},201)
         self.assertEqual(self.req('GET','/operacao/resumo',self.tech,expected=200)[1]['atualizadasSolicitacoes'],1)
+        self.req('POST',f'/operacao/solicitacoes/{rid}/respostas',self.tech,{'mensagem':'Preciso de duas telas'},201)
+        summary = self.req('GET','/operacao/resumo',self.manager,expected=200)[1]
+        self.assertEqual(summary['novasSolicitacoes'],0)
+        self.assertEqual(summary['atualizadasSolicitacoes'],1)
+        self.assertEqual(self.req('GET','/operacao/resumo',self.tech,expected=200)[1]['atualizadasSolicitacoes'],0)
+        self.assertEqual(self.req('GET','/operacao/resumo',self.other,expected=200)[1]['atualizadasSolicitacoes'],0)
         self.req('DELETE',f'/operacao/solicitacoes/{rid}',self.tech,expected=409)
         self.req('PUT',f'/operacao/solicitacoes/{rid}',self.tech,{'Status':'Concluída'},200)
         self.req('DELETE',f'/operacao/solicitacoes/{rid}',self.tech,expected=200)
+        self.assertEqual(self.req('GET','/operacao/resumo',self.manager,expected=200)[1]['atualizadasSolicitacoes'],0)
+
+    def test_request_starts_open_and_direct_reply_updates_manager(self):
+        request = self.req('POST','/operacao/solicitacoes',self.manager,
+                           {'Assunto':'Verificar aparelho','Descricao':'Confirme o diagnóstico','IdDestinatario':3,'Status':'Concluída'},201)[1]
+        self.assertEqual(request['Status'],'Em aberto')
+        self.assertFalse(request['DescricaoPeca'])
+        rid = request['Id']
+        self.assertEqual(self.req('GET','/operacao/resumo',self.tech,expected=200)[1]['novasSolicitacoes'],1)
+        self.req('POST',f'/operacao/solicitacoes/{rid}/respostas',self.tech,{'mensagem':'Diagnóstico confirmado'},201)
+        self.assertEqual(self.req('GET','/operacao/resumo',self.manager,expected=200)[1]['atualizadasSolicitacoes'],1)
+        self.assertEqual(self.req('GET','/operacao/resumo',self.tech2,expected=200)[1]['atualizadasSolicitacoes'],0)
+        self.req('POST',f'/operacao/solicitacoes/{rid}/respostas',self.manager,{'mensagem':'Obrigado'},201)
+        self.assertEqual(self.req('GET','/operacao/resumo',self.manager,expected=200)[1]['atualizadasSolicitacoes'],0)
 
     def test_inventory_reservation_and_release(self):
         piece=self.req('POST','/operacao/pecas',self.manager,{'Nome':'Tela','Marca':'X','Modelo':'Y','Quantidade':1},201)[1]

@@ -226,7 +226,7 @@ def values(c, user, resource, data, old=None):
         elif field in optional and (field != 'Descricao' or resource in ('receitas','despesas')):
             out[field] = str(value or '').strip()[:4000]
         elif field == 'Status':
-            out[field] = value or 'Em aberto'
+            out[field] = 'Em aberto' if resource == 'solicitacoes' and not old else value or 'Em aberto'
         else:
             out[field] = required({field: value}, field, 4000 if field in ('Diagnostico', 'Descricao') else 255)
     if 'Email' in out:
@@ -501,7 +501,7 @@ def overview(user):
             last = one(c, '''SELECT "IdAutor" FROM public."RespostaSolicitacao" WHERE "IdAssistenciaTecnica"=%s AND "IdSolicitacao"=%s ORDER BY "Id" DESC LIMIT 1''', (user['assistenciaId'], row['Id']))
             if not last and row['IdAutor'] != user['id']:
                 new += 1
-            elif last and last['IdAutor'] != user['id'] and (row['IdAutor'] == user['id'] or row['IdDestinatario'] == user['id']):
+            elif last and last['IdAutor'] != user['id'] and (row['IdAutor'] == user['id'] or row['IdDestinatario'] == user['id'] or (user['tipo'] == 'Gerente' and row['IdDestinatario'] is None)):
                 updated += 1
         result.update(novasSolicitacoes=new, atualizadasSolicitacoes=updated)
     return result
