@@ -1,10 +1,11 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 
 const openModals = new Set()
 let previousOverflow = ''
 
-export default function Modal({ title, label = title, onClose, onSubmit, actions, children,
-  className = '', closeOnBackdrop = false, ...dialogProps }) {
+export default function Modal({ title, label = title, onClose, onOutside, onSubmit, actions, children,
+  className = '', ...dialogProps }) {
+  const pressedOutside = useRef(false)
   useEffect(() => {
     const token = Symbol()
     if (!openModals.size) {
@@ -19,13 +20,16 @@ export default function Modal({ title, label = title, onClose, onSubmit, actions
   }, [])
 
   const Layout = onSubmit ? 'form' : 'div'
-  return <div className="modal-backdrop" onMouseDown={event => {
-    if (closeOnBackdrop && event.target === event.currentTarget) onClose()
+  return <div className="modal-backdrop" onPointerDown={event => {
+    pressedOutside.current = event.button === 0 && event.target === event.currentTarget
+  }} onPointerCancel={() => { pressedOutside.current = false }} onClick={event => {
+    if (pressedOutside.current && event.target === event.currentTarget) (onOutside || onClose)()
+    pressedOutside.current = false
   }}>
     <section className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={label} {...dialogProps}>
       <header className="modal-head">
         <h2>{title}</h2>
-        <button type="button" className="close" aria-label="Fechar" onClick={onClose}>×</button>
+        <button type="button" className="close" aria-label="Fechar" onClick={() => onClose()}>×</button>
       </header>
       <Layout className="modal-layout" onSubmit={onSubmit}>
         <div className="modal-body">{children}</div>
