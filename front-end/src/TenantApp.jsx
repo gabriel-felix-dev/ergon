@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useState } from 'react'
 import { api } from './api'
 import { createReadCache } from './readCache'
+import { tenantPath, prefetchWhenIdle, readTtl } from './navigationReads'
 import './tenant.css'
 import NavIcon from './NavIcon'
 import UserMenu from './UserMenu'
@@ -76,6 +77,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
   const manager = user.tipo === 'Gerente'
   const client = user.tipo === 'Cliente'
   const premium = user.categoria === 'Premium'
+  const nav = client ? ['inicio','os','dispositivos'] : ['inicio','os','solicitacoes', ...(manager ? ['clientes'] : []), 'pecas', ...(manager && premium ? ['receitas','despesas','dashboard'] : []), ...(premium ? ['relatorios','chat'] : [])]
   const [view, setView] = useState('inicio')
   const [rows, setRows] = useState([])
   const [summary, setSummary] = useState(null)
@@ -115,8 +117,15 @@ export default function TenantApp({ session, onLogout, onSession }) {
   }
   const go = next => {
     if (next === view) { setModal(null); return }
-    setView(next); setRows([]); setSummary(null); setModal(null); setForm({}); setSearch(''); setError(''); setNotice(''); setBusy(false)
-    setActive('ativos'); setStatus('abertas'); setEmployee(''); setRoleFilter('todos'); setPage(1); setTotal(0); setSearchTerm('')
+    const path = tenantPath(next, {period}), cached = path && cache.peek(path)
+    setView(next); setRows(cached?.itens || []); setTotal(cached?.total || 0)
+    setSummary(['inicio','dashboard'].includes(next) ? cached || null : null)
+    setModal(null); setForm({}); setSearch(''); setError(''); setNotice(''); setBusy(Boolean(path && !cached))
+    setActive('ativos'); setStatus('abertas'); setEmployee(''); setRoleFilter('todos'); setPage(1); setSearchTerm('')
+  }
+  const warm = next => {
+    const path = tenantPath(next, {period})
+    if (path) cache.read(path, () => request(path), readTtl(path)).catch(() => {})
   }
   const filterChange = (setter, value) => { setter(value); setPage(1) }
   useEffect(() => { setOptions({}); setDevices([]); setSelected(null); setModal(null) }, [cache])
@@ -133,7 +142,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
   useEffect(() => {
     let current = true
     setError('')
-    const path = fields[view] ? `/${view}?${params}&pagina=${page}&limite=50&busca=${encodeURIComponent(searchTerm)}` : view === 'inicio' ? '/resumo' : view === 'dashboard' ? `/dashboard?${params}` : ['perfil','assistencia'].includes(view) ? `/${view}` : null
+    const path = tenantPath(view, {active, status, employee, roleFilter, period, page, searchTerm})
     if (path) {
       const apply = result => {
         if (fields[view]) {
@@ -155,6 +164,14 @@ export default function TenantApp({ session, onLogout, onSession }) {
     }
     return () => { current = false }
   }, [view, active, status, employee, roleFilter, period, page, searchTerm, version, cache])
+
+  useEffect(() => {
+    const current = tenantPath(view, {active, status, employee, roleFilter, period, page, searchTerm})
+    if (busy || modal || !current || !cache.fresh(current) || ['perfil','assistencia'].includes(view)) return
+    return prefetchWhenIdle(['/opcoes', ...nav.map(next => tenantPath(next, {period}))], {
+      cache, load:request, onError:error => { if (/Sessão inválida/.test(error.message)) onSession(null) },
+    })
+  }, [cache, view, period, busy, modal, version, manager, client, premium, active, status, employee, roleFilter, page, searchTerm])
 
   useEffect(() => {
     let current = true
@@ -195,7 +212,6 @@ export default function TenantApp({ session, onLogout, onSession }) {
     return () => { document.removeEventListener('keydown',keydown); document.body.style.overflow=overflow; if (previous?.isConnected) previous.focus() }
   }, [modal, auxModal, busy])
 
-  const nav = client ? ['inicio','os','dispositivos'] : ['inicio','os','solicitacoes', ...(manager ? ['clientes'] : []), 'pecas', ...(manager && premium ? ['receitas','despesas','dashboard'] : []), ...(premium ? ['relatorios','chat'] : [])]
   const change = (key, value) => setForm(old => ({ ...old, [key]: value }))
   const choiceOptions = key => {
     const name = { IdCliente:'clientes', IdResponsavel:'usuarios', IdDestinatario:'usuarios', IdFornecedor:'fornecedores', IdPeca:'pecas' }[key]
@@ -298,9 +314,9 @@ export default function TenantApp({ session, onLogout, onSession }) {
   const periodControl = <label className="field period-field"><span>Período</span><input type="month" required value={period} onChange={e => { if (e.target.value) filterChange(setPeriod,e.target.value) }} /></label>
 
   return <div className="app-shell tenant-shell">
-    <aside className="sidebar"><button className="brand brand-button" onClick={() => go('inicio')}><span className="brand-symbol">E</span><span>ergon<span className="brand-dot">.</span></span></button><nav aria-label="Navegação da assistência">{nav.map(key => <button key={key} className={`nav-item ${view === key ? 'active':''}`} onClick={() => go(key)}><span className="nav-icon"><NavIcon name={key} /></span>{labels[key]}</button>)}</nav><div className="sidebar-spacer" /><div className="sidebar-foot"><div><strong>{user.assistencia}</strong><small>{premium ? 'Premium':'Básico'} · {user.tipo === 'Tecnico' ? 'Técnico':user.tipo}</small></div></div></aside>
+    <aside className="sidebar"><button className="brand brand-button" onClick={() => go('inicio')}><span className="brand-symbol">E</span><span>ergon<span className="brand-dot">.</span></span></button><nav aria-label="Navegação da assistência">{nav.map(key => <button key={key} className={`nav-item ${view === key ? 'active':''}`} onPointerEnter={() => warm(key)} onFocus={() => warm(key)} onClick={() => go(key)}><span className="nav-icon"><NavIcon name={key} /></span>{labels[key]}</button>)}</nav><div className="sidebar-spacer" /><div className="sidebar-foot"><div><strong>{user.assistencia}</strong><small>{premium ? 'Premium':'Básico'} · {user.tipo === 'Tecnico' ? 'Técnico':user.tipo}</small></div></div></aside>
     <div className="workspace"><header className="topbar"><div className="topbar-info">{user.assistencia}<span className="topbar-divider">/</span><strong>{labels[view]}</strong></div><div className="user-menu"><span className="avatar">{user.nome?.[0]}</span><div><strong>{user.nome}</strong><small>{user.tipo === 'Tecnico' ? 'Técnico':user.tipo}</small></div><UserMenu><button onClick={() => go('perfil')}>Alterar dados</button>{manager && <><button onClick={() => go('usuarios')}>Usuários</button><button onClick={() => go('assistencia')}>Minha assistência</button></>}<button onClick={onLogout}>Sair</button></UserMenu></div></header>
-      <main className="content"><div className="page-heading"><div><div className="eyebrow">{client ? 'ÁREA DO CLIENTE':'GESTÃO DA ASSISTÊNCIA'}</div><h1>{labels[view]}</h1><p>{client ? 'Acompanhe seus dispositivos e atendimentos.':'Acompanhe os dados e a operação da sua assistência.'}</p></div>
+      <main className="content" data-view={view} aria-busy={busy}><div className="page-heading"><div><div className="eyebrow">{client ? 'ÁREA DO CLIENTE':'GESTÃO DA ASSISTÊNCIA'}</div><h1>{labels[view]}</h1><p>{client ? 'Acompanhe seus dispositivos e atendimentos.':'Acompanhe os dados e a operação da sua assistência.'}</p></div>
         {fields[view] && <div className="actions"><button className="button secondary" disabled={busy} onClick={refresh}>Atualizar</button>{view === 'pecas' && manager && premium && <button className="button secondary" onClick={() => go('fornecedores')}>Fornecedores</button>}{view === 'usuarios' ? <button className="button primary" onClick={() => { setForm({}); setModal('invite') }}>Convidar usuários</button> : canCreate && <button className="button primary" onClick={openNew}>{view === 'os' ? 'Gerar OS':view === 'solicitacoes' ? 'Nova solicitação':'Cadastrar'}</button>}</div>}
       </div>
       {error && <div className="alert error" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}{notice && <div className="alert success" role="status">{notice}</div>}

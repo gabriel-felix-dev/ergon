@@ -1,5 +1,6 @@
 """Operação das assistências. Toda consulta aplica o tenant validado na sessão."""
 from datetime import date, datetime
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 import re
 
@@ -211,7 +212,7 @@ def listing(user, resource, filters):
     if paginated:
         query += ' LIMIT %s OFFSET %s'
         query_args.extend([limit, (page - 1) * limit])
-    with transaction() as c:
+    with transaction(read_only=True) as c:
         rows = all_rows(c, query, query_args)
         if paginated:
             total = rows[0]['_Total'] if rows else one(c, f'SELECT COUNT(*) AS n FROM public."{table}" r{join} WHERE {where}', args)['n']
@@ -222,7 +223,7 @@ def listing(user, resource, filters):
 
 def detail(user, resource, record_id):
     authorize(user, resource)
-    with transaction() as c:
+    with transaction(read_only=True) as c:
         row = record(c, user, resource, record_id)
         if resource == 'clientes':
             row['Email'] = one(c, '''SELECT "Email" FROM public."ClienteConta" WHERE "Id"=%s''', (row['IdConta'],))['Email']
@@ -503,7 +504,7 @@ def accept_invite(token, data):
 
 
 def lookups(user):
-    with transaction() as c:
+    with transaction(read_only=True) as c:
         tenant = user['assistenciaId']
         if user['tipo'] == 'Cliente':
             return {'clientes': all_rows(c, '''SELECT "Id","Nome" FROM public."ClienteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "IdConta"=%s AND "Ativo"''', (tenant, user['id']))}
@@ -523,54 +524,67 @@ def lookups(user):
 
 
 def overview(user):
-    with transaction() as c:
+    with transaction(read_only=True) as c:
         return _overview(c, user)
 
 
-def _overview(c, user):
+def _overview(c, user, financial_period=None):
     where, args = scope(user, 'os')
-    counts = all_rows(c, f'''SELECT r."Status", COUNT(*) AS n FROM public."OrdemServico" r
-        WHERE {where} AND r."Ativo" GROUP BY r."Status"''', args)
-    by_status = {row['Status']: row['n'] for row in counts}
-    result = {'osAbertas': sum(n for status, n in by_status.items() if status not in CLOSED),
-              'porStatus': {status: by_status.get(status, 0) for status in OS_STATUS}}
+    projections = [f'''(SELECT COALESCE(json_object_agg(counts."Status", counts.n), '{{}}'::json)
+        FROM (SELECT r."Status", COUNT(*) AS n FROM public."OrdemServico" r
+            WHERE {where} AND r."Ativo" GROUP BY r."Status") counts) AS counts''']
     if user['tipo'] == 'Cliente':
-        where, args = scope(user, 'dispositivos')
-        result['dispositivos'] = one(c, f'''SELECT COUNT(*) AS n FROM public."Dispositivo" r WHERE {where} AND r."Ativo"''', args)['n']
-        return result
-    result['porResponsavel'] = all_rows(c, '''SELECT f."Nome", COUNT(o."Id") AS "Quantidade"
-        FROM public."GerenteAssistencia" f LEFT JOIN public."OrdemServico" o ON o."IdResponsavel"=f."Id"
-        AND o."IdAssistenciaTecnica"=f."IdAssistenciaTecnica" AND o."Ativo" AND o."Status" NOT IN ('Concluída','Cancelada','Paga')
-        WHERE f."IdAssistenciaTecnica"=%s AND f."Ativo" AND (%s OR f."Id"=%s)
-        GROUP BY f."Id",f."Nome" ORDER BY f."Nome"''', (user['assistenciaId'], user['tipo'] == 'Gerente', user['id']))
-    where, args = scope(user, 'solicitacoes')
-    requests = one(c, f'''SELECT
-        COUNT(*) FILTER (WHERE last."IdAutor" IS NULL AND r."IdAutor"<>%s) AS novas,
-        COUNT(*) FILTER (WHERE last."IdAutor"<>%s AND (r."IdAutor"=%s OR r."IdDestinatario"=%s
-            OR (%s AND r."IdDestinatario" IS NULL))) AS atualizadas
-        FROM public."Solicitacao" r
-        LEFT JOIN (SELECT DISTINCT ON ("IdSolicitacao") "IdSolicitacao", "IdAutor"
-            FROM public."RespostaSolicitacao" WHERE "IdAssistenciaTecnica"=%s
-            ORDER BY "IdSolicitacao", "Id" DESC) last ON last."IdSolicitacao"=r."Id"
-        WHERE {where} AND r."Ativo" AND r."Status" NOT IN ('Concluída','Cancelada')''',
-        (user['id'], user['id'], user['id'], user['id'], user['tipo'] == 'Gerente', user['assistenciaId'], *args))
-    result.update(novasSolicitacoes=requests['novas'], atualizadasSolicitacoes=requests['atualizadas'])
+        where, device_args = scope(user, 'dispositivos')
+        projections.append(f'''(SELECT COUNT(*) FROM public."Dispositivo" r
+            WHERE {where} AND r."Ativo") AS dispositivos''')
+        args.extend(device_args)
+    else:
+        projections.append('''(SELECT COALESCE(json_agg(items), '[]'::json) FROM (
+            SELECT f."Nome", COUNT(o."Id") AS "Quantidade"
+            FROM public."GerenteAssistencia" f LEFT JOIN public."OrdemServico" o ON o."IdResponsavel"=f."Id"
+            AND o."IdAssistenciaTecnica"=f."IdAssistenciaTecnica" AND o."Ativo" AND o."Status" NOT IN ('Concluída','Cancelada','Paga')
+            WHERE f."IdAssistenciaTecnica"=%s AND f."Ativo" AND (%s OR f."Id"=%s)
+            GROUP BY f."Id",f."Nome" ORDER BY f."Nome") items) AS responsaveis''')
+        args.extend([user['assistenciaId'], user['tipo'] == 'Gerente', user['id']])
+        where, request_args = scope(user, 'solicitacoes')
+        projections.append(f'''(SELECT row_to_json(totals) FROM (SELECT
+            COUNT(*) FILTER (WHERE last."IdAutor" IS NULL AND r."IdAutor"<>%s) AS novas,
+            COUNT(*) FILTER (WHERE last."IdAutor"<>%s AND (r."IdAutor"=%s OR r."IdDestinatario"=%s
+                OR (%s AND r."IdDestinatario" IS NULL))) AS atualizadas
+            FROM public."Solicitacao" r
+            LEFT JOIN (SELECT DISTINCT ON ("IdSolicitacao") "IdSolicitacao", "IdAutor"
+                FROM public."RespostaSolicitacao" WHERE "IdAssistenciaTecnica"=%s
+                ORDER BY "IdSolicitacao", "Id" DESC) last ON last."IdSolicitacao"=r."Id"
+            WHERE {where} AND r."Ativo" AND r."Status" NOT IN ('Concluída','Cancelada')) totals) AS solicitacoes''')
+        args.extend([user['id'], user['id'], user['id'], user['id'], user['tipo'] == 'Gerente', user['assistenciaId'], *request_args])
+    if financial_period:
+        projections.append('''(SELECT json_build_object(
+            'receitas', COALESCE(SUM("Valor") FILTER (WHERE "Tipo"='Receita'), 0)::text,
+            'despesas', COALESCE(SUM("Valor") FILTER (WHERE "Tipo"='Despesa'), 0)::text)
+            FROM public."Lancamento" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" AND "Data">=%s AND "Data"<%s) AS financeiro''')
+        args.extend([user['assistenciaId'], *financial_period])
+    # Uma consulta e um snapshot para os contadores e totais da tela inteira.
+    data = one(c, 'SELECT ' + ','.join(projections), args)
+    counts = data['counts']
+    result = {'osAbertas': sum(n for status, n in counts.items() if status not in CLOSED),
+              'porStatus': {status: counts.get(status, 0) for status in OS_STATUS}}
+    if user['tipo'] == 'Cliente':
+        result['dispositivos'] = data['dispositivos']
+    else:
+        result.update(porResponsavel=data['responsaveis'], novasSolicitacoes=data['solicitacoes']['novas'],
+                      atualizadasSolicitacoes=data['solicitacoes']['atualizadas'])
+    if financial_period:
+        # O JSON transporta centavos como texto para nunca passar por float.
+        result.update({key: Decimal(value) for key, value in data['financeiro'].items()})
+        result['saldo'] = result['receitas'] - result['despesas']
     return result
 
 
 def dashboard(user, filters):
     manager(user); premium(user)
-    start, end = period_bounds(filters)
-    with transaction() as c:
-        result = _overview(c, user)
-        totals = one(c, '''SELECT
-            COALESCE(SUM("Valor") FILTER (WHERE "Tipo"='Receita'), 0) AS receitas,
-            COALESCE(SUM("Valor") FILTER (WHERE "Tipo"='Despesa'), 0) AS despesas
-            FROM public."Lancamento" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" AND "Data">=%s AND "Data"<%s''',
-            (user['assistenciaId'], start, end))
-        result.update(totals)
-        result['saldo'] = result['receitas'] - result['despesas']
-        return result
+    period = period_bounds(filters)
+    with transaction(read_only=True) as c:
+        return _overview(c, user, financial_period=period)
 
 
 def business(user, data=None):

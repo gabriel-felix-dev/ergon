@@ -13,7 +13,7 @@ import db
 
 
 @contextmanager
-def fake_transaction():
+def fake_transaction(**kwargs):
     yield object()
 
 
@@ -39,6 +39,23 @@ class AuthenticationTests(TestCase):
                     expected.close.assert_not_called()
                 expected.close.assert_called_once()
             self.assertEqual(connect.call_count, 2)
+
+    def test_read_mode_restores_transactions_and_does_not_commit_each_select(self):
+        connection = MagicMock()
+        connection.autocommit = False
+        with patch.object(db, '_connect', return_value=connection), api_app.app.test_request_context('/api/health'):
+            with db.transaction(read_only=True):
+                self.assertTrue(connection.autocommit)
+                with self.assertRaises(RuntimeError):
+                    with db.transaction():
+                        pass
+            self.assertFalse(connection.autocommit)
+            connection.commit.assert_not_called()
+            connection.rollback.assert_not_called()
+            with db.transaction():
+                with db.transaction(read_only=True):
+                    self.assertFalse(connection.autocommit)
+            connection.commit.assert_called_once()
 
     def test_password_rules_and_salt(self):
         first = auth.password_hash('Aa1!aaaa')

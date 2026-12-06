@@ -55,7 +55,7 @@ dev = [
 requires-dist = [
     { name = "flask", specifier = ">=3.1,<4" },
     { name = "flask-mail", specifier = ">=0.10,<1" },
-    { name = "pg8000", specifier = ">=1.31,<2" },
+    { name = "pg8000", specifier = "==1.31.7" },
     { name = "pyjwt", specifier = ">=2.15,<3" },
 ]
 

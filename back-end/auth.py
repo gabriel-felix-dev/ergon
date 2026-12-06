@@ -117,7 +117,7 @@ def principal(token):
         version = int(payload['version'])
     except (jwt.InvalidTokenError, ValueError, TypeError, KeyError):
         raise AccessError('Sessão inválida ou expirada', 401) from None
-    with transaction() as connection:
+    with transaction(read_only=True) as connection:
         user = one(connection, '''SELECT "Id", "Nome", "Email", "Celular", "Master", "Tipo", "Ativo", "VersaoSessao"
             FROM public."Administrador" WHERE "Id" = %s''', (account_id,))
     if not user or not user['Ativo'] or user['VersaoSessao'] != version:

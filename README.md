@@ -88,9 +88,15 @@ Após esse roteiro, `front-end/tests/navigation-performance.cjs` verifica pagina
 
 As listagens operacionais da interface usam páginas de 50 registros e pesquisa no servidor. Na API, `pagina`, `limite` (até 100) e `busca` habilitam a resposta `{itens, total, pagina, limite}`; chamadas sem `pagina` preservam a lista completa, inclusive nos relatórios. A navegação mantém leituras em memória por 30 segundos e opções de cadastro por 60 segundos, separadas por sessão. Alterações invalidam o cache; o botão Atualizar força nova leitura. Ao retornar a uma tela ou focar a janela, leituras vencidas são atualizadas. Formulários de perfil não usam esse cache.
 
+Depois que a tela atual termina de carregar, a assistência antecipa as páginas padrão do menu em segundo plano, uma por vez. Passar o ponteiro ou focar um item também antecipa sua leitura. O clique aproveita os dados já preparados na mesma sessão; filtros e pesquisas continuam consultando o servidor. Nenhuma gravação é antecipada.
+
+Leituras operacionais e a validação de sessão usam consultas autônomas, sem `BEGIN` e `COMMIT` extras. O adaptador `ReadConnection` em `db.py` envia Parse/Bind/Describe/Execute/Sync juntos, mantendo os valores parametrizados. Ele usa interfaces internas do pg8000, por isso a dependência está fixada em 1.31.7 e há teste real que compara uma viagem de rede com as três do driver original, incluindo tipos, erros e recuperação. Atualizar o driver exige rever esse adaptador e executar as integrações. Gravações preservam suas transações e rollbacks.
+
 As respostas da API incluem `Server-Timing` com duração da aplicação, conexão e consultas, sem conteúdo das consultas. Para repetir medições online somente de leitura, use `python back-end/tests/benchmark_read_api.py --url URL_DA_API --token-file ARQUIVO_PRIVADO --output /tmp/ergon-tempos.json`. O arquivo privado pode conter o JWT ou o JSON da sessão. O medidor não registra o token nem os dados dos registros no resultado. Ele requer `curl` e uma sessão válida de gerente; inclui o dashboard quando o JSON identifica o plano Premium.
 
 O [comparativo de desempenho de 06/12/2026](output/performance/2026-12-06.json) registra as medições antes e depois da publicação, a metodologia, as amostras e o teste local com 1.000 registros.
+
+Para medir o clique até a apresentação dos dados no navegador, use `front-end/tests/measure-navigation.cjs` com Playwright e as variáveis `ERGON_MEASURE_URL`, `ERGON_MEASURE_SESSION_FILE` (JSON privado da sessão) e `ERGON_MEASURE_OUTPUT`. O relatório separa preparação inicial, tempo de apresentação, tempo da automação e chamadas à API. Dados antecipados ou em cache não equivalem a uma requisição nova abaixo de 100 ms; rede, TLS e inicialização do Worker continuam no tempo total HTTP.
 
 Para validar o envio real, ensaie convites, recuperação e atualização de OS no ambiente de homologação com SMTP configurado. O empacotamento sem publicação é `uv run pywrangler deploy --dry-run --secrets-file .env.production`, dentro de `back-end`. O build prepara `.wrangler/runtime` com os módulos da API; ambientes virtuais, scripts privados e testes ficam fora do pacote.
 

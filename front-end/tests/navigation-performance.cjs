@@ -47,11 +47,12 @@ if (!['localhost','127.0.0.1'].includes(new URL(base).hostname)) throw Error('Us
     await nav.getByRole('button',{name:'Peças',exact:true}).click()
     await expect(page.getByRole('heading',{name:'Peças',exact:true})).toBeVisible()
     await expect(page.getByText('Carregando…',{exact:true})).toHaveCount(0)
-    const beforeReturn = reads.length
+    const requestReads = () => reads.filter(url => url.pathname.endsWith('/solicitacoes')).length
+    const beforeReturn = requestReads()
     await nav.getByRole('button',{name:'Solicitações',exact:true}).click()
     await expect(page.locator('tbody tr')).toHaveCount(50)
     await page.waitForLoadState('networkidle')
-    expect(reads.length).toBe(beforeReturn)
+    expect(requestReads()).toBe(beforeReturn)
     expect(reads.filter(url => url.pathname.endsWith('/opcoes')).length).toBe(optionsReads)
     await nav.getByRole('button',{name:'Solicitações',exact:true}).click()
     await expect(page.locator('tbody tr')).toHaveCount(50)

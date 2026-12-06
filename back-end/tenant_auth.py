@@ -65,7 +65,7 @@ def decode(token, kind):
                           options={'require': ['sub', 'kind', 'role', 'tenant', 'version', 'iat', 'exp']})
         if data['kind'] != kind or data['role'] not in ('Gerente', 'Tecnico', 'Cliente'):
             raise ValueError()
-        with transaction() as c:
+        with transaction(read_only=True) as c:
             rows = accounts(c, account_id=int(data['sub']), tenant=int(data['tenant']), role=data['role'])
         row = next((r for r in rows if r['Tipo'] == data['role'] and r['VersaoSessao'] == data['version']), None)
         if not row:

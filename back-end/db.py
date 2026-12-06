@@ -7,6 +7,8 @@ from time import perf_counter
 from urllib.parse import unquote, urlparse
 
 import pg8000.dbapi
+from pg8000 import core
+from pg8000.converters import make_params
 from flask import g, has_request_context
 from config import setting, worker_env
 from supabase_ca import SUPABASE_ROOT_CA
@@ -18,6 +20,29 @@ class DatabaseConfigurationError(Exception):
 
 class DatabaseUnavailableError(Exception):
     pass
+
+
+class ReadConnection(pg8000.dbapi.Connection):
+    """SELECT parametrizado em uma viagem de rede, mantendo o protocolo do PG.
+
+    Adaptador para pg8000 1.31.7: Parse, Bind, Describe do portal, Execute e
+    Sync são enviados juntos. Valores continuam separados do SQL. Escritas e
+    COPY usam integralmente o caminho original do driver.
+    """
+
+    def execute_unnamed(self, statement, vals=(), oids=(), stream=None):
+        if stream is not None or not statement.lstrip().upper().startswith('SELECT'):
+            return super().execute_unnamed(statement, vals, oids, stream)
+        params = make_params(self.py_types, vals)
+        context = core.Context(statement)
+        self.send_PARSE(core.NULL_BYTE, statement, oids)
+        self.send_BIND(core.NULL_BYTE, params)
+        self._send_message(core.DESCRIBE, core.PORTAL + core.NULL_BYTE)
+        self.send_EXECUTE()
+        core._write(self._sock, core.SYNC_MSG)
+        core._flush(self._sock)
+        self.handle_messages(context)
+        return context
 
 
 def _database_url():
@@ -75,7 +100,7 @@ def _connect():
         )
     started = perf_counter()
     try:
-        return pg8000.dbapi.connect(**options)
+        return ReadConnection(**options)
     except (pg8000.dbapi.InterfaceError, pg8000.dbapi.DatabaseError) as error:
         raise DatabaseUnavailableError("Não foi possível conectar ao PostgreSQL; confira DATABASE_URL, acesso à rede e se o banco está ativo") from error
     finally:
@@ -90,7 +115,7 @@ def close_request_connection(error=None):
 
 
 @contextmanager
-def transaction():
+def transaction(read_only=False):
     # Reutiliza o socket somente dentro da requisição. Commits e rollbacks
     # continuam nos mesmos limites; não há conexão global entre usuários.
     scoped = has_request_context()
@@ -99,13 +124,31 @@ def transaction():
         connection = _connect()
         if scoped:
             g.db_connection = connection
+    depth = g.get('db_transaction_depth', 0) if scoped else 0
+    if depth:
+        if not read_only and g.get('db_read_only', False):
+            raise RuntimeError('Não é permitido iniciar escrita dentro de uma leitura autônoma')
+        yield connection
+        return
+    previous_autocommit = connection.autocommit
+    if scoped:
+        g.db_transaction_depth = depth + 1
+        g.db_read_only = read_only
+    if read_only:
+        connection.autocommit = True
     try:
         yield connection
-        connection.commit()
+        if not read_only:
+            connection.commit()
     except BaseException:
-        connection.rollback()
+        if not read_only:
+            connection.rollback()
         raise
     finally:
+        connection.autocommit = previous_autocommit
+        if scoped:
+            g.db_transaction_depth = depth
+            g.db_read_only = False
         if not scoped:
             connection.close()
 

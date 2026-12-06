@@ -1,5 +1,7 @@
 """Integração real com PostgreSQL descartável: isolamento, perfis e regras da operação."""
 import os
+from datetime import date
+from decimal import Decimal
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
@@ -222,7 +224,7 @@ class TenantSystemTest(unittest.TestCase):
                 SELECT 1,3,'Solicitação ' || n,'Diagnóstico' FROM generate_series(1,120) n''')
             execute(c, '''INSERT INTO public."RespostaSolicitacao" ("IdAssistenciaTecnica","IdSolicitacao","IdAutor","Mensagem")
                 SELECT 1,"Id",3,'Atualização' FROM public."Solicitacao"''')
-        for path, expected_queries in (('/operacao/resumo',4),('/operacao/clientes?pagina=1',2),('/operacao/opcoes',2)):
+        for path, expected_queries in (('/operacao/resumo',2),('/operacao/clientes?pagina=1',2),('/operacao/opcoes',2)):
             with self.subTest(path=path), patch.object(db,'_connect',wraps=db._connect) as connect, patch.object(db,'_query',wraps=db._query) as query:
                 value=self.req('GET',path,self.manager,expected=200)[1]
                 self.assertEqual(connect.call_count,1)
@@ -238,6 +240,24 @@ class TenantSystemTest(unittest.TestCase):
                 self.assertEqual(value['fornecedores'],[])
         found=self.req('GET','/operacao/clientes?pagina=1&busca=cliente120%40bulk.local',self.manager,expected=200)[1]
         self.assertEqual(found['total'],1)
+
+    def test_read_pipeline_preserves_binding_types_and_recovers_from_sql_errors(self):
+        text = "Acentos: peça ' ; SELECT 9; -- %s \\ $1"
+        with transaction(read_only=True) as c:
+            with patch.object(db.core, '_flush', wraps=db.core._flush) as flush:
+                row = one(c, '''SELECT %s::text AS text, %s::numeric AS amount, %s::date AS day,
+                    %s::boolean AS active, %s::text AS missing, %s::jsonb AS document''',
+                    (text, Decimal('1234567.89'), date(2026,12,6), True, None, '{"numero": 123}'))
+                self.assertEqual(flush.call_count,1)
+            self.assertEqual(row, {'text':text,'amount':Decimal('1234567.89'),'day':date(2026,12,6),
+                                   'active':True,'missing':None,'document':{'numero':123}})
+            with self.assertRaises(db.pg8000.dbapi.DatabaseError):
+                one(c,'SELECT %s::integer AS invalid',('texto',))
+            self.assertEqual(one(c,'SELECT %s::integer AS n',(7,))['n'],7)
+            with patch.object(db.ReadConnection,'execute_unnamed',db.pg8000.dbapi.Connection.execute_unnamed):
+                with patch.object(db.core, '_flush', wraps=db.core._flush) as flush:
+                    self.assertEqual(one(c,'SELECT %s::integer AS n',(7,))['n'],7)
+                    self.assertEqual(flush.call_count,3)
 
     def test_inventory_reservation_and_release(self):
         piece=self.req('POST','/operacao/pecas',self.manager,{'Nome':'Tela','Marca':'X','Modelo':'Y','Quantidade':1},201)[1]
