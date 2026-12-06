@@ -28,11 +28,9 @@
 .tenant-pagination { display:flex; align-items:center; justify-content:flex-end; gap:16px; margin-top:20px; flex-wrap:wrap }
 .tenant-pagination span { font-size:.85rem; color:#3d5163 }
 .tenant-shell input:focus,.tenant-shell textarea:focus,.tenant-shell select:focus { outline:2px solid #16a99c; outline-offset:2px }
-.tenant-shell .modal-backdrop { padding:24px }
 @media(max-width:760px) {
   .tenant-shell .sidebar nav { margin-top:0 }
   .tenant-filters { justify-content:flex-start }
   .tenant-status-row { grid-template-columns:120px 1fr 30px; font-size:.85rem }
-  .tenant-shell .modal-backdrop { padding:10px }
   .chat-message { max-width:100% }
 }

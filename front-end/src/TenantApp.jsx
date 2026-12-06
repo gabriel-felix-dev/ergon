@@ -5,6 +5,7 @@ import { tenantPath, prefetchWhenIdle, readTtl } from './navigationReads'
 import './tenant.css'
 import NavIcon from './NavIcon'
 import UserMenu from './UserMenu'
+import Modal from './Modal'
 
 const OS_STATUS = ['Em aberto', 'Em andamento', 'Aguardando peças', 'Aguardando pagamento', 'Concluída', 'Cancelada', 'Paga']
 const REQUEST_STATUS = ['Em aberto', 'Em andamento', 'Concluída', 'Cancelada']
@@ -195,8 +196,6 @@ export default function TenantApp({ session, onLogout, onSession }) {
   useEffect(() => {
     if (!modal) return
     const previous = document.activeElement
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
     const activeDialog = () => [...document.querySelectorAll('.tenant-modal')].findLast(el => el.getAttribute('aria-modal') === 'true')
     const focusable = () => [...(activeDialog()?.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') || [])].filter(el => !el.closest('fieldset:disabled') && el.getClientRects().length)
     focusable()[0]?.focus()
@@ -209,7 +208,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
       }
     }
     document.addEventListener('keydown',keydown)
-    return () => { document.removeEventListener('keydown',keydown); document.body.style.overflow=overflow; if (previous?.isConnected) previous.focus() }
+    return () => { document.removeEventListener('keydown',keydown); if (previous?.isConnected) previous.focus() }
   }, [modal, auxModal, busy])
 
   const change = (key, value) => setForm(old => ({ ...old, [key]: value }))
@@ -329,9 +328,22 @@ export default function TenantApp({ session, onLogout, onSession }) {
       {view === 'chat' && <section className="panel tenant-chat"><p className="helper">Consultas aos dados atuais da assistência. Experimente perguntar sobre OS, solicitações ou estoque.</p><div className="chat-messages" role="log" aria-live="polite">{messages.map((message,i) => <div key={i} className={`chat-message ${message.role}`}><strong>{message.role === 'user' ? 'Você':'Assistente Ergon'}</strong><p>{message.text}</p>{message.source && <small>{message.source}</small>}</div>)}</div><form className="chat-input" onSubmit={ask}><input aria-label="Mensagem ao assistente" placeholder="Quantas OS estão abertas?" maxLength={1000} value={question} onChange={e => setQuestion(e.target.value)} required /><button className="button primary" disabled={busy}>Enviar</button></form></section>}
       </main>
     </div>
-    {modal && <div className="modal-backdrop"><section className="modal tenant-modal" role="dialog" aria-modal={!auxModal} aria-hidden={auxModal ? true : undefined} inert={auxModal ? true : undefined} aria-label={modal === 'pay' ? 'Registrar pagamento':modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} de ${labels[view]}`:'Confirmar operação'}><div className="modal-head"><h2>{modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} · ${labels[view]}`:modal === 'pay' ? `Pagamento da OS #${selected.Id}`:modal === 'invite' ? 'Convidar usuário':modal === 'delete-profile' ? 'Desativar perfil':'Desativar registro'}</h2><button className="close" aria-label="Fechar" onClick={() => setModal(null)}>×</button></div>
+    {modal && <Modal className="tenant-modal"
+      aria-modal={!auxModal} aria-hidden={auxModal ? true : undefined} inert={auxModal ? true : undefined}
+      label={modal === 'pay' ? 'Registrar pagamento':modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} de ${labels[view]}`:'Confirmar operação'}
+      title={modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} · ${labels[view]}`:modal === 'pay' ? `Pagamento da OS #${selected.Id}`:modal === 'invite' ? 'Convidar usuário':modal === 'delete-profile' ? 'Desativar perfil':'Desativar registro'}
+      onClose={() => setModal(null)} onSubmit={({edit:save,invite,pay})[modal]}
+      actions={<>
+        {modal === 'edit' && <>{selected && editable && !(view === 'pecas' && !manager) && <button type="button" className="button danger-ghost" onClick={() => setModal('delete')}>Desativar</button>}<button type="button" className="button secondary" onClick={() => setModal(null)}>{editable ? 'Cancelar':'Fechar'}</button>{editable && <button className="button primary" disabled={busy}>{selected ? 'Salvar alterações':view === 'os' ? 'Gerar OS':'Cadastrar'}</button>}{view === 'solicitacoes' && selected?.Ativo && !['Concluída','Cancelada'].includes(selected.Status) && <button type="button" className="button primary" disabled={busy || !reply.trim()} onClick={doReply}>Responder</button>}</>}
+        {modal === 'invite' && <><button type="button" className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary" disabled={busy}>Enviar convite</button></>}
+        {modal === 'delete' && <><button type="button" className="button secondary" onClick={() => setModal('edit')}>Cancelar</button><button type="button" className="button danger" disabled={busy} onClick={deactivate}>Confirmar desativação</button></>}
+        {modal === 'pay' && <><button type="button" className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary" disabled={busy}>Pagar</button></>}
+        {modal === 'delete-profile' && <><button type="button" className="button secondary" onClick={() => { setModal(null); refresh() }}>Cancelar</button><button type="button" className="button danger" disabled={busy} onClick={async () => { const result = await run(() => request('/perfil',{method:'DELETE',data:form})); if (result) onSession(null) }}>Confirmar desativação</button></>}
+      </>}
+    >
       {error && <div className="alert error" role="alert">{error}</div>}
-      {modal === 'edit' && <><form onSubmit={save}><fieldset disabled={busy || !editable} className="tenant-fieldset">
+      {modal === 'edit' && <>
+        <fieldset disabled={busy || !editable} className="tenant-fieldset">
         {view === 'os' && !selected ? <>
           <h3>1. Cliente</h3><label className="tenant-check"><input type="checkbox" checked={!newClient} onChange={e => { setNewClient(!e.target.checked); change('IdCliente',''); change('IdDispositivo','') }} />Cliente já cadastrado</label><div className="form-grid">{newClient ? ['ClienteNome','ClienteEmail','ClienteConfirmacaoEmail','ClienteCelular'].map((key,i) => <Field key={key} name={key} label={['Nome','Email','Confirme o email','Celular'][i]} value={form[key]} onChange={v => change(key,v)} />):renderField('IdCliente')}</div>
           <h3>2. Dispositivo</h3>{!newClient && <label className="tenant-check"><input type="checkbox" checked={!newDevice} onChange={e => { setNewDevice(!e.target.checked); change('IdDispositivo','') }} />Dispositivo já cadastrado</label>}<div className="form-grid">{newClient || newDevice ? ['DispositivoMarca','DispositivoModelo','DispositivoTipo'].map((key,i) => <Field key={key} name={key} label={['Marca','Modelo','Tipo'][i]} value={form[key]} onChange={v => change(key,v)} />):renderField('IdDispositivo')}</div>
@@ -339,14 +351,20 @@ export default function TenantApp({ session, onLogout, onSession }) {
         </> : <div className="form-grid">{fields[view]?.map(renderField)}{view === 'clientes' && selected && <p className="helper">A troca do email exige confirmação pelo link enviado ao novo endereço. O cadastro atual será mantido até a confirmação.</p>}{view === 'clientes' && !selected && <><Field name="ConfirmacaoEmail" label="Confirme o email" value={form.ConfirmacaoEmail} onChange={v => change('ConfirmacaoEmail',v)} /></>}</div>}
         </fieldset>
         {view === 'os' && selected && <div className="tenant-order-info"><h3>Dados do atendimento</h3><p>Cliente: {selected.Cliente?.Nome} · {selected.Cliente?.Celular}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo}</p><p>Total: <strong>{money(Number(selected.ValorMaoObra) + Number(selected.ValorPeca))}</strong></p>{selected.Pagamento && <p>Pago em {selected.Pagamento.Data} por {selected.Pagamento.Forma} · {money(selected.Pagamento.Valor)}</p>}</div>}
-        <div className="actions">{selected && editable && !(view === 'pecas' && !manager) && <button type="button" className="button danger-ghost" onClick={() => setModal('delete')}>Desativar</button>}<button type="button" className="button secondary" onClick={() => setModal(null)}>{editable ? 'Cancelar':'Fechar'}</button>{editable && <button className="button primary" disabled={busy}>{selected ? 'Salvar alterações':view === 'os' ? 'Gerar OS':'Cadastrar'}</button>}</div></form>
-        {view === 'solicitacoes' && selected && <div className="tenant-replies"><h3>Respostas</h3>{selected.Respostas?.map(r => <div className="chat-message assistant" key={r.Id}><strong>{r.Autor}</strong><p>{r.Mensagem}</p><small>{r.CriadoEm}</small></div>)}{selected.Ativo && !['Concluída','Cancelada'].includes(selected.Status) && <><label className="field"><span>Sua resposta</span><textarea value={reply} onChange={e => setReply(e.target.value)} maxLength={4000} /></label><button className="button primary" disabled={busy || !reply.trim()} onClick={doReply}>Responder</button></>}</div>}
+        {view === 'solicitacoes' && selected && <div className="tenant-replies"><h3>Respostas</h3>{selected.Respostas?.map(r => <div className="chat-message assistant" key={r.Id}><strong>{r.Autor}</strong><p>{r.Mensagem}</p><small>{r.CriadoEm}</small></div>)}{selected.Ativo && !['Concluída','Cancelada'].includes(selected.Status) && <><label className="field"><span>Sua resposta</span><textarea value={reply} onChange={e => setReply(e.target.value)} maxLength={4000} /></label></>}</div>}
       </>}
-      {modal === 'invite' && <form onSubmit={invite}><Field name="Email" value={form.email} onChange={v => change('email',v)} /><Choice label="Tipo de usuário" value={form.tipo} onChange={v => change('tipo',v)} options={[{value:'Gerente',label:'Gerente'},{value:'Tecnico',label:'Técnico'}]} /><div className="actions"><button type="button" className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary" disabled={busy}>Enviar convite</button></div></form>}
-      {modal === 'delete' && <><p>Confirma a desativação deste registro? O histórico será preservado.</p><div className="actions"><button className="button secondary" onClick={() => setModal('edit')}>Cancelar</button><button className="button danger" disabled={busy} onClick={deactivate}>Confirmar desativação</button></div></>}
-      {modal === 'pay' && <form onSubmit={pay}><p>Cliente: {selected.Cliente?.Nome}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Diagnóstico: {selected.Diagnostico}</p><p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)}</p><p>Valor total: <strong>{money(Number(selected.ValorMaoObra)+Number(selected.ValorPeca))}</strong></p><Field name="Data" value={form.data} onChange={v => change('data',v)} /><Choice label="Forma de pagamento" value={form.forma} onChange={v => change('forma',v)} options={['Pix','Dinheiro','Cartão de crédito','Cartão de débito','Transferência'].map(value => ({value,label:value}))} /><div className="actions"><button type="button" className="button secondary" onClick={() => setModal(null)}>Cancelar</button><button className="button primary" disabled={busy}>Pagar</button></div></form>}
-      {modal === 'delete-profile' && <><p>Informe sua senha para desativar seu vínculo com esta assistência.</p><label className="field"><span>Senha atual</span><input type="password" value={form.senha} onChange={e => change('senha',e.target.value)} /></label><div className="actions"><button className="button secondary" onClick={() => { setModal(null); refresh() }}>Cancelar</button><button className="button danger" disabled={busy} onClick={async () => { const result = await run(() => request('/perfil',{method:'DELETE',data:form})); if (result) onSession(null) }}>Confirmar desativação</button></div></>}
-    </section></div>}
-    {auxModal && <div className="modal-backdrop"><section className="modal tenant-modal" role="dialog" aria-modal="true" aria-label={auxModal === 'solicitacoes' ? 'Solicitar peça':'Cadastrar fornecedor'}><div className="modal-head"><h2>{auxModal === 'solicitacoes' ? 'Solicitar peça':'Cadastrar fornecedor'}</h2><button className="close" aria-label="Fechar" onClick={() => setAuxModal(null)}>×</button></div>{error && <div className="alert error" role="alert">{error}</div>}<form onSubmit={saveAux}><div className="form-grid">{(auxModal === 'solicitacoes' ? ['Assunto','DescricaoPeca','Descricao']:['Nome','Email','Telefone']).map(key => <Field key={key} name={key} value={auxForm[key]} onChange={value => setAuxForm(old => ({...old,[key]:value}))} />)}</div><div className="actions"><button type="button" className="button secondary" onClick={() => setAuxModal(null)}>Cancelar</button><button className="button primary" disabled={busy}>{auxModal === 'solicitacoes' ? 'Enviar solicitação':'Cadastrar fornecedor'}</button></div></form></section></div>}
+      {modal === 'invite' && <><Field name="Email" value={form.email} onChange={v => change('email',v)} /><Choice label="Tipo de usuário" value={form.tipo} onChange={v => change('tipo',v)} options={[{value:'Gerente',label:'Gerente'},{value:'Tecnico',label:'Técnico'}]} /></>}
+      {modal === 'delete' && <p>Confirma a desativação deste registro? O histórico será preservado.</p>}
+      {modal === 'pay' && <><p>Cliente: {selected.Cliente?.Nome}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Diagnóstico: {selected.Diagnostico}</p><p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)}</p><p>Valor total: <strong>{money(Number(selected.ValorMaoObra)+Number(selected.ValorPeca))}</strong></p><Field name="Data" value={form.data} onChange={v => change('data',v)} /><Choice label="Forma de pagamento" value={form.forma} onChange={v => change('forma',v)} options={['Pix','Dinheiro','Cartão de crédito','Cartão de débito','Transferência'].map(value => ({value,label:value}))} /></>}
+      {modal === 'delete-profile' && <><p>Informe sua senha para desativar seu vínculo com esta assistência.</p><label className="field"><span>Senha atual</span><input type="password" value={form.senha} onChange={e => change('senha',e.target.value)} /></label></>}
+    </Modal>}
+    {auxModal && <Modal className="tenant-modal" label={auxModal === 'solicitacoes' ? 'Solicitar peça':'Cadastrar fornecedor'}
+      title={auxModal === 'solicitacoes' ? 'Solicitar peça':'Cadastrar fornecedor'} onClose={() => setAuxModal(null)} onSubmit={saveAux}
+      actions={<><button type="button" className="button secondary" onClick={() => setAuxModal(null)}>Cancelar</button><button className="button primary" disabled={busy}>{auxModal === 'solicitacoes' ? 'Enviar solicitação':'Cadastrar fornecedor'}</button></>}
+    >
+      {error && <div className="alert error" role="alert">{error}</div>}
+      <div className="form-grid">{(auxModal === 'solicitacoes' ? ['Assunto','DescricaoPeca','Descricao']:['Nome','Email','Telefone']).map(key => <Field key={key} name={key} value={auxForm[key]} onChange={value => setAuxForm(old => ({...old,[key]:value}))} />)}</div>
+    </Modal>}
+
   </div>
 }

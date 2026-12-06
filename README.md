@@ -86,6 +86,8 @@ O roteiro de navegador está em `front-end/tests/tenant-flow.cjs`. Ele usa `back
 
 Após esse roteiro, `front-end/tests/navigation-performance.cjs` verifica paginação, pesquisa, reutilização das leituras, atualização após cadastro e isolamento do cache entre sessões. Execute também `node --test front-end/tests/read-cache.test.mjs` para verificar expiração e invalidação das leituras pendentes.
 
+Também após `tenant-flow.cjs`, `front-end/tests/modal-layout.cjs` verifica os modais administrativos, operacionais e auxiliares em computador e celular: cantos arredondados, rolagem restrita ao conteúdo, cabeçalho e ações sempre visíveis, validação dos formulários e resposta pelo rodapé. As capturas ficam em `temp/tenant-verification/`. Os modais compartilham `front-end/src/Modal.jsx` para manter o mesmo comportamento.
+
 As listagens operacionais da interface usam páginas de 50 registros e pesquisa no servidor. Na API, `pagina`, `limite` (até 100) e `busca` habilitam a resposta `{itens, total, pagina, limite}`; chamadas sem `pagina` preservam a lista completa, inclusive nos relatórios. A navegação mantém leituras em memória por 30 segundos e opções de cadastro por 60 segundos, separadas por sessão. Alterações invalidam o cache; o botão Atualizar força nova leitura. Ao retornar a uma tela ou focar a janela, leituras vencidas são atualizadas. Formulários de perfil não usam esse cache.
 
 Depois que a tela atual termina de carregar, a assistência antecipa as páginas padrão do menu em segundo plano, uma por vez. Passar o ponteiro ou focar um item também antecipa sua leitura. O clique aproveita os dados já preparados na mesma sessão; filtros e pesquisas continuam consultando o servidor. Nenhuma gravação é antecipada.
