@@ -1,0 +1,709 @@
+{
+  "date": "2026-12-06",
+  "scope": "Medições HTTP e navegador em produção; teste de escala somente em PostgreSQL local descartável.",
+  "methodology": {
+    "api_samples_per_endpoint": 5,
+    "api_client": "curl, conexão HTTP nova por chamada, mesmo tenant/gerente Premium antes e depois, cinco chamadas sequenciais por endpoint",
+    "production_tenant_records": {
+      "clientes": 1,
+      "os": 1,
+      "solicitacoes": 1
+    },
+    "browser": "Chromium headless 1440x1000, mesma máquina, três ciclos de navegação na mesma sessão. Tempo do clique até a tabela/painel carregado. Cache de 30 s; opções 60 s.",
+    "limitations": "Amostra pequena; tempos variam com rede e inicialização do Worker. HTTP inclui rede/TLS e não representa apenas SQL. Retornos em cache são distintos da primeira abertura. Nenhum dado de negócio foi alterado em produção para os testes."
+  },
+  "api_comparison": {
+    "/health": {
+      "before_median_ms": 422.5,
+      "after_median_ms": 383.6,
+      "reduction_percent": 9.2
+    },
+    "/operacao/resumo": {
+      "before_median_ms": 4265.4,
+      "after_median_ms": 1115.6,
+      "reduction_percent": 73.8
+    },
+    "/operacao/opcoes": {
+      "before_median_ms": 3230.5,
+      "after_median_ms": 881.4,
+      "reduction_percent": 72.7
+    },
+    "/operacao/clientes": {
+      "before_median_ms": 2380.0,
+      "after_median_ms": 854.1,
+      "reduction_percent": 64.1
+    },
+    "/operacao/os": {
+      "before_median_ms": 2012.6,
+      "after_median_ms": 883.2,
+      "reduction_percent": 56.1
+    },
+    "/operacao/solicitacoes": {
+      "before_median_ms": 2048.7,
+      "after_median_ms": 909.9,
+      "reduction_percent": 55.6
+    },
+    "/operacao/dashboard": {
+      "before_median_ms": 6005.0,
+      "after_median_ms": 1215.7,
+      "reduction_percent": 79.8
+    }
+  },
+  "browser_comparison": {
+    "os": {
+      "before_median_ms": 2420,
+      "after_first_navigation_ms": 1474,
+      "after_cached_median_ms": 68.5
+    },
+    "clientes": {
+      "before_median_ms": 2952,
+      "after_first_navigation_ms": 1418,
+      "after_cached_median_ms": 54.5
+    },
+    "solicitacoes": {
+      "before_median_ms": 2443,
+      "after_first_navigation_ms": 1408,
+      "after_cached_median_ms": 52.0
+    },
+    "pecas": {
+      "before_median_ms": 2446,
+      "after_first_navigation_ms": 1397,
+      "after_cached_median_ms": 86.5
+    },
+    "inicio": {
+      "before_median_ms": 4452,
+      "after_first_navigation_ms": 112,
+      "after_cached_median_ms": 84.5
+    }
+  },
+  "navigation_api_requests": {
+    "before": 30,
+    "after": 5
+  },
+  "deployment": {
+    "frontend": "https://ergon-web-cre.pages.dev",
+    "api": "https://ergon-api.gabrielfelix099.workers.dev",
+    "runtime_source_commit": "b14d4adfa2cfe908a1709a82b5a97405a9825038",
+    "worker_version": "4c1cebc2-cf83-4f30-9164-84ad43911e21",
+    "placement": "aws:ca-central-1",
+    "observed_cf_placement": "remote-YUL",
+    "pages_measured_deployment": "f9e517e1-173a-49f4-b14e-f89bff0edd0f"
+  },
+  "validation": {
+    "python_tests_passed": 31,
+    "node_cache_tests_passed": 3,
+    "local_browser_flows_passed": [
+      "tenant-flow.cjs",
+      "navigation-performance.cjs"
+    ],
+    "build": "npm run build: aprovado",
+    "worker_dry_run": "aprovado",
+    "production_read_only_smoke": "Aprovado: menu, navegação, paginação, cadastro de OS sem salvar, tipos de dispositivo, responsável, cadastro de solicitação sem salvar e tela de celular. Sem erros de JavaScript ou HTTP da API."
+  },
+  "raw": {
+    "api_before": {
+      "at": "2026-12-06T19:43:05.264791+00:00",
+      "base": "https://ergon-api.gabrielfelix099.workers.dev",
+      "results": {
+        "/health": {
+          "samples_ms": [
+            419.0,
+            196.3,
+            573.8,
+            498.9,
+            422.5
+          ],
+          "median_ms": 422.5,
+          "bytes": 16
+        },
+        "/operacao/resumo": {
+          "samples_ms": [
+            4229.4,
+            4395.9,
+            4265.4,
+            4164.4,
+            4267.4
+          ],
+          "median_ms": 4265.4,
+          "bytes": 303
+        },
+        "/operacao/opcoes": {
+          "samples_ms": [
+            3257.7,
+            3127.8,
+            3230.5,
+            3242.3,
+            3126.0
+          ],
+          "median_ms": 3230.5,
+          "bytes": 219
+        },
+        "/operacao/clientes": {
+          "samples_ms": [
+            2374.6,
+            2478.9,
+            2396.9,
+            2380.0,
+            2378.5
+          ],
+          "median_ms": 2380.0,
+          "bytes": 140
+        },
+        "/operacao/os": {
+          "samples_ms": [
+            2090.0,
+            2012.6,
+            2011.1,
+            2017.0,
+            1981.6
+          ],
+          "median_ms": 2012.6,
+          "bytes": 3
+        },
+        "/operacao/solicitacoes": {
+          "samples_ms": [
+            2048.7,
+            2113.2,
+            2011.9,
+            2123.9,
+            2013.1
+          ],
+          "median_ms": 2048.7,
+          "bytes": 233
+        },
+        "/operacao/dashboard": {
+          "samples_ms": [
+            6005.0,
+            5932.4,
+            6080.7,
+            5985.4,
+            6114.2
+          ],
+          "median_ms": 6005.0,
+          "bytes": 355
+        }
+      }
+    },
+    "api_after": {
+      "at": "2026-12-06T19:57:58.233419+00:00",
+      "base": "https://ergon-api.gabrielfelix099.workers.dev",
+      "results": {
+        "/health": {
+          "samples_ms": [
+            172.4,
+            190.8,
+            1082.4,
+            433.1,
+            383.6
+          ],
+          "median_ms": 383.6,
+          "bytes": 16,
+          "server_timing": [
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\""
+          ]
+        },
+        "/operacao/resumo": {
+          "samples_ms": [
+            1307.2,
+            1385.7,
+            1076.4,
+            1115.6,
+            1089.0
+          ],
+          "median_ms": 1115.6,
+          "bytes": 303,
+          "server_timing": [
+            "app;dur=836.0, connect;dur=221.0, db;dur=432.0;desc=\"4 consultas\"",
+            "app;dur=940.0, connect;dur=205.0, db;dur=516.0;desc=\"4 consultas\"",
+            "app;dur=600.0, connect;dur=4.0, db;dur=416.0;desc=\"4 consultas\"",
+            "app;dur=714.0, connect;dur=3.0, db;dur=499.0;desc=\"4 consultas\"",
+            "app;dur=719.0, connect;dur=3.0, db;dur=503.0;desc=\"4 consultas\""
+          ]
+        },
+        "/operacao/opcoes": {
+          "samples_ms": [
+            923.8,
+            839.4,
+            881.4,
+            1014.3,
+            796.0
+          ],
+          "median_ms": 881.4,
+          "bytes": 219,
+          "server_timing": [
+            "app;dur=440.0, connect;dur=18.0, db;dur=243.0;desc=\"2 consultas\"",
+            "app;dur=428.0, connect;dur=6.0, db;dur=242.0;desc=\"2 consultas\"",
+            "app;dur=496.0, connect;dur=3.0, db;dur=282.0;desc=\"2 consultas\"",
+            "app;dur=514.0, connect;dur=12.0, db;dur=287.0;desc=\"2 consultas\"",
+            "app;dur=437.0, connect;dur=6.0, db;dur=245.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/clientes": {
+          "samples_ms": [
+            852.6,
+            903.8,
+            882.4,
+            850.4,
+            854.1
+          ],
+          "median_ms": 854.1,
+          "bytes": 140,
+          "server_timing": [
+            "app;dur=502.0, connect;dur=3.0, db;dur=286.0;desc=\"2 consultas\"",
+            "app;dur=503.0, connect;dur=3.0, db;dur=286.0;desc=\"2 consultas\"",
+            "app;dur=497.0, connect;dur=4.0, db;dur=284.0;desc=\"2 consultas\"",
+            "app;dur=505.0, connect;dur=2.0, db;dur=288.0;desc=\"2 consultas\"",
+            "app;dur=426.0, connect;dur=6.0, db;dur=241.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/os": {
+          "samples_ms": [
+            883.2,
+            1087.5,
+            882.9,
+            932.8,
+            850.8
+          ],
+          "median_ms": 883.2,
+          "bytes": 3,
+          "server_timing": [
+            "app;dur=417.0, connect;dur=3.0, db;dur=236.0;desc=\"2 consultas\"",
+            "app;dur=502.0, connect;dur=3.0, db;dur=285.0;desc=\"2 consultas\"",
+            "app;dur=434.0, connect;dur=6.0, db;dur=247.0;desc=\"2 consultas\"",
+            "app;dur=422.0, connect;dur=5.0, db;dur=241.0;desc=\"2 consultas\"",
+            "app;dur=430.0, connect;dur=5.0, db;dur=240.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/solicitacoes": {
+          "samples_ms": [
+            961.3,
+            1011.7,
+            902.5,
+            883.4,
+            909.9
+          ],
+          "median_ms": 909.9,
+          "bytes": 233,
+          "server_timing": [
+            "app;dur=445.0, connect;dur=8.0, db;dur=243.0;desc=\"2 consultas\"",
+            "app;dur=513.0, connect;dur=3.0, db;dur=287.0;desc=\"2 consultas\"",
+            "app;dur=428.0, connect;dur=4.0, db;dur=241.0;desc=\"2 consultas\"",
+            "app;dur=500.0, connect;dur=3.0, db;dur=287.0;desc=\"2 consultas\"",
+            "app;dur=500.0, connect;dur=3.0, db;dur=285.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/dashboard": {
+          "samples_ms": [
+            1286.4,
+            1295.0,
+            1194.8,
+            1190.4,
+            1215.7
+          ],
+          "median_ms": 1215.7,
+          "bytes": 357,
+          "server_timing": [
+            "app;dur=847.0, connect;dur=4.0, db;dur=626.0;desc=\"5 consultas\"",
+            "app;dur=827.0, connect;dur=3.0, db;dur=610.0;desc=\"5 consultas\"",
+            "app;dur=814.0, connect;dur=3.0, db;dur=600.0;desc=\"5 consultas\"",
+            "app;dur=725.0, connect;dur=5.0, db;dur=542.0;desc=\"5 consultas\"",
+            "app;dur=811.0, connect;dur=3.0, db;dur=599.0;desc=\"5 consultas\""
+          ]
+        }
+      }
+    },
+    "browser_before": {
+      "at": "2026-12-06T19:42:14.147Z",
+      "results": [
+        {
+          "cycle": 0,
+          "view": "os",
+          "visible_ms": 2420,
+          "requests": [
+            {
+              "path": "/api/operacao/os",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 0,
+          "view": "clientes",
+          "visible_ms": 2952,
+          "requests": [
+            {
+              "path": "/api/operacao/clientes",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 0,
+          "view": "solicitacoes",
+          "visible_ms": 2447,
+          "requests": [
+            {
+              "path": "/api/operacao/solicitacoes",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 0,
+          "view": "pecas",
+          "visible_ms": 2447,
+          "requests": [
+            {
+              "path": "/api/operacao/pecas",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 0,
+          "view": "inicio",
+          "visible_ms": 4456,
+          "requests": [
+            {
+              "path": "/api/operacao/resumo",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 1,
+          "view": "os",
+          "visible_ms": 2439,
+          "requests": [
+            {
+              "path": "/api/operacao/os",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 1,
+          "view": "clientes",
+          "visible_ms": 2952,
+          "requests": [
+            {
+              "path": "/api/operacao/clientes",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 1,
+          "view": "solicitacoes",
+          "visible_ms": 2443,
+          "requests": [
+            {
+              "path": "/api/operacao/solicitacoes",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 1,
+          "view": "pecas",
+          "visible_ms": 2446,
+          "requests": [
+            {
+              "path": "/api/operacao/pecas",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 1,
+          "view": "inicio",
+          "visible_ms": 4446,
+          "requests": [
+            {
+              "path": "/api/operacao/resumo",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 2,
+          "view": "os",
+          "visible_ms": 2400,
+          "requests": [
+            {
+              "path": "/api/operacao/os",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 2,
+          "view": "clientes",
+          "visible_ms": 2930,
+          "requests": [
+            {
+              "path": "/api/operacao/clientes",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 2,
+          "view": "solicitacoes",
+          "visible_ms": 2412,
+          "requests": [
+            {
+              "path": "/api/operacao/solicitacoes",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 2,
+          "view": "pecas",
+          "visible_ms": 2440,
+          "requests": [
+            {
+              "path": "/api/operacao/pecas",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 2,
+          "view": "inicio",
+          "visible_ms": 4452,
+          "requests": [
+            {
+              "path": "/api/operacao/resumo",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        }
+      ]
+    },
+    "browser_after": {
+      "at": "2026-12-06T19:58:58.078Z",
+      "results": [
+        {
+          "cycle": 0,
+          "view": "os",
+          "visible_ms": 1474,
+          "requests": [
+            {
+              "path": "/api/operacao/os",
+              "method": "GET"
+            },
+            {
+              "path": "/api/operacao/opcoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 0,
+          "view": "clientes",
+          "visible_ms": 1418,
+          "requests": [
+            {
+              "path": "/api/operacao/clientes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 0,
+          "view": "solicitacoes",
+          "visible_ms": 1408,
+          "requests": [
+            {
+              "path": "/api/operacao/solicitacoes",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 0,
+          "view": "pecas",
+          "visible_ms": 1397,
+          "requests": [
+            {
+              "path": "/api/operacao/pecas",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "cycle": 0,
+          "view": "inicio",
+          "visible_ms": 112,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "os",
+          "visible_ms": 86,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "clientes",
+          "visible_ms": 61,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "solicitacoes",
+          "visible_ms": 52,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "pecas",
+          "visible_ms": 49,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "inicio",
+          "visible_ms": 48,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "os",
+          "visible_ms": 51,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "clientes",
+          "visible_ms": 48,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "solicitacoes",
+          "visible_ms": 52,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "pecas",
+          "visible_ms": 124,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "inicio",
+          "visible_ms": 121,
+          "requests": []
+        }
+      ]
+    },
+    "local_scale": {
+      "rows": 1000,
+      "note": "PostgreSQL local; mesma instrumentação e conexão por requisição nas duas versões; respostas sem paginação idênticas",
+      "results": {
+        "before": {
+          "/operacao/resumo": {
+            "queries": 1004,
+            "connections": 1,
+            "bytes": 331,
+            "local_ms": 871.3
+          },
+          "/operacao/clientes": {
+            "queries": 1002,
+            "connections": 1,
+            "bytes": 139574,
+            "local_ms": 512.3
+          }
+        },
+        "after": {
+          "/operacao/resumo": {
+            "queries": 4,
+            "connections": 1,
+            "bytes": 331,
+            "local_ms": 84.8
+          },
+          "/operacao/clientes": {
+            "queries": 2,
+            "connections": 1,
+            "bytes": 139574,
+            "local_ms": 28.0
+          },
+          "/operacao/clientes?pagina=1&limite=50": {
+            "queries": 2,
+            "connections": 1,
+            "bytes": 7052,
+            "local_ms": 14.5
+          }
+        }
+      }
+    }
+  }
+}

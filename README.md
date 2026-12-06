@@ -90,6 +90,8 @@ As listagens operacionais da interface usam páginas de 50 registros e pesquisa 
 
 As respostas da API incluem `Server-Timing` com duração da aplicação, conexão e consultas, sem conteúdo das consultas. Para repetir medições online somente de leitura, use `python back-end/tests/benchmark_read_api.py --url URL_DA_API --token-file ARQUIVO_PRIVADO --output /tmp/ergon-tempos.json`. O arquivo privado pode conter o JWT ou o JSON da sessão. O medidor não registra o token nem os dados dos registros no resultado. Ele requer `curl` e uma sessão válida de gerente; inclui o dashboard quando o JSON identifica o plano Premium.
 
+O [comparativo de desempenho de 06/12/2026](output/performance/2026-12-06.json) registra as medições antes e depois da publicação, a metodologia, as amostras e o teste local com 1.000 registros.
+
 Para validar o envio real, ensaie convites, recuperação e atualização de OS no ambiente de homologação com SMTP configurado. O empacotamento sem publicação é `uv run pywrangler deploy --dry-run --secrets-file .env.production`, dentro de `back-end`. O build prepara `.wrangler/runtime` com os módulos da API; ambientes virtuais, scripts privados e testes ficam fora do pacote.
 
 ## Decisões desta entrega
