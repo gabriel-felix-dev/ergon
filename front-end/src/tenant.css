@@ -25,6 +25,8 @@
 .tenant-filters>input,.chat-input>input { border:1px solid #dfe7ec; border-radius:8px; background:#fff; padding:11px 12px; color:inherit; font-size:.85rem }
 .tenant-shell .field>label { font-size:.85rem; font-weight:700; color:#3d5163 }
 .tenant-shell .table-wrap .text-button { margin-right:12px }
+.tenant-pagination { display:flex; align-items:center; justify-content:flex-end; gap:16px; margin-top:20px; flex-wrap:wrap }
+.tenant-pagination span { font-size:.85rem; color:#3d5163 }
 .tenant-shell input:focus,.tenant-shell textarea:focus,.tenant-shell select:focus { outline:2px solid #16a99c; outline-offset:2px }
 .tenant-shell .modal-backdrop { padding:24px }
 @media(max-width:760px) {

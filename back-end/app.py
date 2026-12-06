@@ -3,21 +3,23 @@ from datetime import date, datetime
 import os
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
+from time import perf_counter
 
 import pg8000.exceptions
 import jwt
-from flask import Flask, jsonify, request
+from flask import Flask, g, jsonify, request
 from flask.json.provider import DefaultJSONProvider
 from flask_mail import Mail, Message
 
 import auth
 from config import setting, worker_env
-from db import DatabaseConfigurationError, DatabaseUnavailableError
+from db import DatabaseConfigurationError, DatabaseUnavailableError, close_request_connection
 import services
 import tenant_auth
 import tenant_services
 
 app = Flask(__name__)
+app.teardown_request(close_request_connection)
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024
 app.config.update(
     MAIL_SERVER=os.environ.get('MAIL_SERVER', ''),
@@ -47,14 +49,23 @@ def response_headers(response):
         response.headers['Access-Control-Allow-Origin'] = origin
         response.headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type'
         response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS'
+        response.headers['Access-Control-Max-Age'] = '600'
+        response.headers['Access-Control-Expose-Headers'] = 'Server-Timing'
         response.headers['Vary'] = 'Origin'
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['Cache-Control'] = 'no-store'
+    if hasattr(g, 'request_started'):
+        elapsed = (perf_counter() - g.request_started) * 1000
+        response.headers['Server-Timing'] = (
+            f'app;dur={elapsed:.1f}, connect;dur={g.get("db_connect_ms", 0):.1f}, '
+            f'db;dur={g.get("db_query_ms", 0):.1f};desc="{g.get("db_queries", 0)} consultas"'
+        )
     return response
 
 
 @app.before_request
 def preflight():
+    g.request_started = perf_counter()
     if request.method == 'OPTIONS':
         return ('', 204)
 

@@ -1,7 +1,7 @@
 """Validação de senha, JWT e montagem de email sem serviços externos."""
 from contextlib import contextmanager
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import os
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
@@ -22,6 +22,23 @@ class AuthenticationTests(TestCase):
         self.environment = patch.dict(os.environ, {'JWT_SECRET': 'segredo-de-teste-com-mais-de-trinta-e-dois-caracteres'})
         self.environment.start()
         self.addCleanup(self.environment.stop)
+
+    def test_connections_are_reused_only_within_request_and_transactions_rollback(self):
+        connections = [MagicMock(), MagicMock()]
+        with patch.object(db, '_connect', side_effect=connections) as connect:
+            for expected in connections:
+                with api_app.app.test_request_context('/api/health'):
+                    with db.transaction() as first:
+                        self.assertIs(first, expected)
+                    with self.assertRaises(ValueError):
+                        with db.transaction() as second:
+                            self.assertIs(second, first)
+                            raise ValueError('Falha de validação')
+                    expected.commit.assert_called_once()
+                    expected.rollback.assert_called_once()
+                    expected.close.assert_not_called()
+                expected.close.assert_called_once()
+            self.assertEqual(connect.call_count, 2)
 
     def test_password_rules_and_salt(self):
         first = auth.password_hash('Aa1!aaaa')

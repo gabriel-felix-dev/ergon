@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
+import { createReadCache } from './readCache'
 import './style.css'
 import TenantApp from './TenantApp'
 import NavIcon from './NavIcon'
@@ -37,6 +38,8 @@ function App() {
   const [invite, setInvite] = useState(null)
   const [accessArea, setAccessArea] = useState('admin')
   const [tenantChoices, setTenantChoices] = useState([])
+  const cache = useMemo(() => createReadCache(), [session?.token])
+  const readId = useRef(0)
 
   const updateSession = result => {
     if (result) sessionStorage.setItem('ergon-admin', JSON.stringify(result))
@@ -57,8 +60,10 @@ function App() {
     } finally { setBusy(false) }
   }
   const go = (next, item = null) => { setView(next); setSelected(item); setForm({}); setModal(null); setNotice(''); setError(''); window.scrollTo(0, 0) }
-  const refresh = async () => {
+  const refresh = async (force = true) => {
+    const id = ++readId.current
     if (!session || session.usuario.kind === 'tenant') return
+    if (force) cache.invalidate()
     const paths = {
       inicio: '/resumo', painel: `/dashboard?ano=${year}`,
       assistencias: `/assistencias?ativo=${status}`,
@@ -69,9 +74,22 @@ function App() {
     }
     const path = view === 'assistencia' && selected ? `/assistencias/${selected.Id}` : paths[view]
     if (!path) return
-    try { setData(await api(path, bearer)) } catch (cause) { setError(getMessage(cause)); if (/Sessão inválida|Acesso não autenticado/.test(getMessage(cause))) { sessionStorage.removeItem('ergon-admin'); setSession(null); setView('inicio') } }
+    const cached = cache.peek(path)
+    setData(cached ?? null)
+    try {
+      const result = await cache.read(path, () => api(path, bearer))
+      if (id === readId.current) setData(result)
+    } catch (cause) {
+      if (id !== readId.current) return
+      setError(getMessage(cause)); if (/Sessão inválida|Acesso não autenticado/.test(getMessage(cause))) { sessionStorage.removeItem('ergon-admin'); setSession(null); setView('inicio') }
+    }
   }
-  useEffect(() => { refresh() }, [view, session, status, typeFilter, period.mes, period.ano, year, selected?.Id])
+  useEffect(() => {
+    refresh(false)
+    const onFocus = () => refresh(false)
+    window.addEventListener('focus', onFocus)
+    return () => { ++readId.current; window.removeEventListener('focus', onFocus) }
+  }, [view, session, status, typeFilter, period.mes, period.ano, year, selected?.Id])
   useEffect(() => {
     if (view === 'cadastro') {
       api(`/convites/${encodeURIComponent(query.get('convite') || '')}`).then(setInvite).catch(cause => setError(getMessage(cause)))

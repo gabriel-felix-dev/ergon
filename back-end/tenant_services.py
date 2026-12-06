@@ -145,6 +145,16 @@ def clean(row):
     return {k: v for k, v in row.items() if k not in ('SenhaHash', 'VersaoSessao')}
 
 
+def period_bounds(filters):
+    now = datetime.now(ZoneInfo('America/Sao_Paulo'))
+    try:
+        month, year = int(filters.get('mes', now.month)), int(filters.get('ano', now.year))
+        start = date(year, month, 1)
+        return start, date(year + (month == 12), month % 12 + 1, 1)
+    except (ValueError, TypeError):
+        raise RuleError('Período inválido') from None
+
+
 def listing(user, resource, filters):
     authorize(user, resource)
     table = RESOURCES[resource][0]
@@ -172,19 +182,41 @@ def listing(user, resource, filters):
     if resource == 'dispositivos' and filters.get('cliente'):
         where += ' AND r."IdCliente"=%s'; args.append(positive_id(filters['cliente']))
     if resource in ('receitas', 'despesas'):
-        now = datetime.now(ZoneInfo('America/Sao_Paulo'))
-        try:
-            month, year = int(filters.get('mes', now.month)), int(filters.get('ano', now.year))
-            start = date(year, month, 1)
-            end = date(year + (month == 12), month % 12 + 1, 1)
-        except (ValueError, TypeError):
-            raise RuleError('Período inválido') from None
+        start, end = period_bounds(filters)
         where += ' AND r."Data">=%s AND r."Data"<%s'; args.extend([start, end])
+    join, projection = '', 'r.*'
+    if resource == 'clientes':
+        join = ' JOIN public."ClienteConta" a ON a."Id"=r."IdConta"'
+        projection += ', a."Email"'
+    search = str(filters.get('busca', '')).strip()[:255]
+    if search:
+        # Parâmetros literais: %, _ e barras não ampliam a pesquisa.
+        term = '%' + search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+        searchable = ['Id', *RESOURCES[resource][1]]
+        expressions = [f'CAST(r."{field}" AS TEXT) ILIKE %s' for field in searchable]
+        if resource == 'clientes':
+            expressions.append('a."Email" ILIKE %s')
+        where += ' AND (' + ' OR '.join(expressions) + ')'
+        args.extend([term] * len(expressions))
+    paginated = 'pagina' in filters
+    page, limit = 1, 50
+    if paginated:
+        page = positive_id(filters.get('pagina'), 'Página')
+        limit = positive_id(filters.get('limite', 50), 'Limite')
+        if limit > 100:
+            raise RuleError('Limite máximo de 100 registros por página')
+        projection += ', COUNT(*) OVER() AS "_Total"'
+    query = f'SELECT {projection} FROM public."{table}" r{join} WHERE {where} ORDER BY r."Id" DESC'
+    query_args = list(args)
+    if paginated:
+        query += ' LIMIT %s OFFSET %s'
+        query_args.extend([limit, (page - 1) * limit])
     with transaction() as c:
-        rows = all_rows(c, f'''SELECT r.* FROM public."{table}" r WHERE {where} ORDER BY r."Id" DESC''', args)
-        for row in rows:
-            if resource == 'clientes':
-                row['Email'] = one(c, 'SELECT "Email" FROM public."ClienteConta" WHERE "Id"=%s', (row['IdConta'],))['Email']
+        rows = all_rows(c, query, query_args)
+        if paginated:
+            total = rows[0]['_Total'] if rows else one(c, f'SELECT COUNT(*) AS n FROM public."{table}" r{join} WHERE {where}', args)['n']
+            return {'itens': [clean({k: v for k, v in row.items() if k != '_Total'}) for row in rows],
+                    'total': total, 'pagina': page, 'limite': limit}
         return [clean(r) for r in rows]
 
 
@@ -475,46 +507,70 @@ def lookups(user):
         tenant = user['assistenciaId']
         if user['tipo'] == 'Cliente':
             return {'clientes': all_rows(c, '''SELECT "Id","Nome" FROM public."ClienteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "IdConta"=%s AND "Ativo"''', (tenant, user['id']))}
-        return {
-            'clientes': all_rows(c, '''SELECT v."Id",v."Nome",a."Email" FROM public."ClienteAssistencia" v JOIN public."ClienteConta" a ON a."Id"=v."IdConta" WHERE v."IdAssistenciaTecnica"=%s AND v."Ativo" ORDER BY v."Nome"''', (tenant,)),
-            'usuarios': all_rows(c, '''SELECT "Id","Nome","Tipo" FROM public."GerenteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''', (tenant,)),
-            'pecas': all_rows(c, '''SELECT "Id","Nome","Quantidade" FROM public."Peca" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''', (tenant,)),
-            'fornecedores': all_rows(c, '''SELECT "Id","Nome" FROM public."Fornecedor" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''', (tenant,)) if user['categoria'] == 'Premium' and user['tipo'] == 'Gerente' else [],
+        sources = {
+            'clientes': '''SELECT v."Id",v."Nome",a."Email" FROM public."ClienteAssistencia" v JOIN public."ClienteConta" a ON a."Id"=v."IdConta" WHERE v."IdAssistenciaTecnica"=%s AND v."Ativo" ORDER BY v."Nome"''',
+            'usuarios': '''SELECT "Id","Nome","Tipo" FROM public."GerenteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''',
+            'pecas': '''SELECT "Id","Nome","Quantidade" FROM public."Peca" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''',
         }
+        if user['categoria'] == 'Premium' and user['tipo'] == 'Gerente':
+            sources['fornecedores'] = '''SELECT "Id","Nome" FROM public."Fornecedor" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"'''
+        # Uma ida ao banco para as listas auxiliares, mantendo o mesmo contrato.
+        projection = ','.join(f'''(SELECT COALESCE(json_agg(items), '[]'::json) FROM ({sql}) items) AS "{name}"'''
+                              for name, sql in sources.items())
+        result = one(c, 'SELECT ' + projection, [tenant] * len(sources))
+        result.setdefault('fornecedores', [])
+        return result
 
 
 def overview(user):
-    orders = listing(user, 'os', {'status': 'todos'})
-    result = {'osAbertas': sum(r['Status'] not in CLOSED for r in orders),
-              'porStatus': {s: sum(r['Status'] == s for r in orders) for s in OS_STATUS}}
-    if user['tipo'] == 'Cliente':
-        result['dispositivos'] = len(listing(user, 'dispositivos', {}))
-        return result
-    requests = listing(user, 'solicitacoes', {})
     with transaction() as c:
-        result['porResponsavel'] = all_rows(c, '''SELECT f."Nome", COUNT(o."Id") AS "Quantidade"
-            FROM public."GerenteAssistencia" f LEFT JOIN public."OrdemServico" o ON o."IdResponsavel"=f."Id"
-            AND o."IdAssistenciaTecnica"=f."IdAssistenciaTecnica" AND o."Ativo" AND o."Status" NOT IN ('Concluída','Cancelada','Paga')
-            WHERE f."IdAssistenciaTecnica"=%s AND f."Ativo" AND (%s OR f."Id"=%s) GROUP BY f."Id",f."Nome" ORDER BY f."Nome"''', (user['assistenciaId'], user['tipo'] == 'Gerente', user['id']))
-        new, updated = 0, 0
-        for row in requests:
-            last = one(c, '''SELECT "IdAutor" FROM public."RespostaSolicitacao" WHERE "IdAssistenciaTecnica"=%s AND "IdSolicitacao"=%s ORDER BY "Id" DESC LIMIT 1''', (user['assistenciaId'], row['Id']))
-            if not last and row['IdAutor'] != user['id']:
-                new += 1
-            elif last and last['IdAutor'] != user['id'] and (row['IdAutor'] == user['id'] or row['IdDestinatario'] == user['id'] or (user['tipo'] == 'Gerente' and row['IdDestinatario'] is None)):
-                updated += 1
-        result.update(novasSolicitacoes=new, atualizadasSolicitacoes=updated)
+        return _overview(c, user)
+
+
+def _overview(c, user):
+    where, args = scope(user, 'os')
+    counts = all_rows(c, f'''SELECT r."Status", COUNT(*) AS n FROM public."OrdemServico" r
+        WHERE {where} AND r."Ativo" GROUP BY r."Status"''', args)
+    by_status = {row['Status']: row['n'] for row in counts}
+    result = {'osAbertas': sum(n for status, n in by_status.items() if status not in CLOSED),
+              'porStatus': {status: by_status.get(status, 0) for status in OS_STATUS}}
+    if user['tipo'] == 'Cliente':
+        where, args = scope(user, 'dispositivos')
+        result['dispositivos'] = one(c, f'''SELECT COUNT(*) AS n FROM public."Dispositivo" r WHERE {where} AND r."Ativo"''', args)['n']
+        return result
+    result['porResponsavel'] = all_rows(c, '''SELECT f."Nome", COUNT(o."Id") AS "Quantidade"
+        FROM public."GerenteAssistencia" f LEFT JOIN public."OrdemServico" o ON o."IdResponsavel"=f."Id"
+        AND o."IdAssistenciaTecnica"=f."IdAssistenciaTecnica" AND o."Ativo" AND o."Status" NOT IN ('Concluída','Cancelada','Paga')
+        WHERE f."IdAssistenciaTecnica"=%s AND f."Ativo" AND (%s OR f."Id"=%s)
+        GROUP BY f."Id",f."Nome" ORDER BY f."Nome"''', (user['assistenciaId'], user['tipo'] == 'Gerente', user['id']))
+    where, args = scope(user, 'solicitacoes')
+    requests = one(c, f'''SELECT
+        COUNT(*) FILTER (WHERE last."IdAutor" IS NULL AND r."IdAutor"<>%s) AS novas,
+        COUNT(*) FILTER (WHERE last."IdAutor"<>%s AND (r."IdAutor"=%s OR r."IdDestinatario"=%s
+            OR (%s AND r."IdDestinatario" IS NULL))) AS atualizadas
+        FROM public."Solicitacao" r
+        LEFT JOIN (SELECT DISTINCT ON ("IdSolicitacao") "IdSolicitacao", "IdAutor"
+            FROM public."RespostaSolicitacao" WHERE "IdAssistenciaTecnica"=%s
+            ORDER BY "IdSolicitacao", "Id" DESC) last ON last."IdSolicitacao"=r."Id"
+        WHERE {where} AND r."Ativo" AND r."Status" NOT IN ('Concluída','Cancelada')''',
+        (user['id'], user['id'], user['id'], user['id'], user['tipo'] == 'Gerente', user['assistenciaId'], *args))
+    result.update(novasSolicitacoes=requests['novas'], atualizadasSolicitacoes=requests['atualizadas'])
     return result
 
 
 def dashboard(user, filters):
     manager(user); premium(user)
-    result = overview(user)
-    revenues, expenses = listing(user, 'receitas', filters), listing(user, 'despesas', filters)
-    result['receitas'] = sum(r['Valor'] for r in revenues)
-    result['despesas'] = sum(r['Valor'] for r in expenses)
-    result['saldo'] = result['receitas'] - result['despesas']
-    return result
+    start, end = period_bounds(filters)
+    with transaction() as c:
+        result = _overview(c, user)
+        totals = one(c, '''SELECT
+            COALESCE(SUM("Valor") FILTER (WHERE "Tipo"='Receita'), 0) AS receitas,
+            COALESCE(SUM("Valor") FILTER (WHERE "Tipo"='Despesa'), 0) AS despesas
+            FROM public."Lancamento" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" AND "Data">=%s AND "Data"<%s''',
+            (user['assistenciaId'], start, end))
+        result.update(totals)
+        result['saldo'] = result['receitas'] - result['despesas']
+        return result
 
 
 def business(user, data=None):

@@ -3,9 +3,11 @@
 from contextlib import contextmanager
 import os
 import ssl
+from time import perf_counter
 from urllib.parse import unquote, urlparse
 
 import pg8000.dbapi
+from flask import g, has_request_context
 from config import setting, worker_env
 from supabase_ca import SUPABASE_ROOT_CA
 
@@ -71,15 +73,32 @@ def _connect():
             ssl_context=False if local else _ssl_context(parts.hostname),
             timeout=10,
         )
+    started = perf_counter()
     try:
         return pg8000.dbapi.connect(**options)
     except (pg8000.dbapi.InterfaceError, pg8000.dbapi.DatabaseError) as error:
         raise DatabaseUnavailableError("Não foi possível conectar ao PostgreSQL; confira DATABASE_URL, acesso à rede e se o banco está ativo") from error
+    finally:
+        if has_request_context():
+            g.db_connect_ms = g.get('db_connect_ms', 0) + (perf_counter() - started) * 1000
+
+
+def close_request_connection(error=None):
+    connection = g.pop('db_connection', None)
+    if connection is not None:
+        connection.close()
 
 
 @contextmanager
 def transaction():
-    connection = _connect()
+    # Reutiliza o socket somente dentro da requisição. Commits e rollbacks
+    # continuam nos mesmos limites; não há conexão global entre usuários.
+    scoped = has_request_context()
+    connection = g.get('db_connection') if scoped else None
+    if connection is None:
+        connection = _connect()
+        if scoped:
+            g.db_connection = connection
     try:
         yield connection
         connection.commit()
@@ -87,13 +106,24 @@ def transaction():
         connection.rollback()
         raise
     finally:
-        connection.close()
+        if not scoped:
+            connection.close()
+
+
+def _query(cursor, sql, parameters):
+    started = perf_counter()
+    try:
+        cursor.execute(sql, parameters)
+    finally:
+        if has_request_context():
+            g.db_query_ms = g.get('db_query_ms', 0) + (perf_counter() - started) * 1000
+            g.db_queries = g.get('db_queries', 0) + 1
 
 
 def one(connection, sql, parameters=()):
     cursor = connection.cursor()
     try:
-        cursor.execute(sql, parameters)
+        _query(cursor, sql, parameters)
         row = cursor.fetchone()
         return dict(zip((col[0] for col in cursor.description), row)) if row else None
     finally:
@@ -103,7 +133,7 @@ def one(connection, sql, parameters=()):
 def all_rows(connection, sql, parameters=()):
     cursor = connection.cursor()
     try:
-        cursor.execute(sql, parameters)
+        _query(cursor, sql, parameters)
         columns = [col[0] for col in cursor.description]
         return [dict(zip(columns, row)) for row in cursor.fetchall()]
     finally:
@@ -113,7 +143,7 @@ def all_rows(connection, sql, parameters=()):
 def execute(connection, sql, parameters=()):
     cursor = connection.cursor()
     try:
-        cursor.execute(sql, parameters)
+        _query(cursor, sql, parameters)
         return cursor.rowcount
     finally:
         cursor.close()

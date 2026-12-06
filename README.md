@@ -84,6 +84,12 @@ cd front-end && npm run build
 
 O roteiro de navegador está em `front-end/tests/tenant-flow.cjs`. Ele usa `back-end/tests/serve_local_ui.py`, que só inicia com `ergon_tenant_test` local e substitui o SMTP por captura em memória. Inicie esse servidor na pasta `back-end` com `PYTHONPATH=.` e as variáveis do banco de teste; no Vite, defina `ERGON_DEV_API_TARGET=http://127.0.0.1:5011` e use a porta 5176. Execute o roteiro com Playwright disponível no Node (`PLAYWRIGHT_MODULE` pode apontar para `playwright/test`; `CHROME_PATH` seleciona o Chrome instalado). A captura `/_test/emails` existe somente nesse servidor de testes, ausente do pacote do Worker.
 
+Após esse roteiro, `front-end/tests/navigation-performance.cjs` verifica paginação, pesquisa, reutilização das leituras, atualização após cadastro e isolamento do cache entre sessões. Execute também `node --test front-end/tests/read-cache.test.mjs` para verificar expiração e invalidação das leituras pendentes.
+
+As listagens operacionais da interface usam páginas de 50 registros e pesquisa no servidor. Na API, `pagina`, `limite` (até 100) e `busca` habilitam a resposta `{itens, total, pagina, limite}`; chamadas sem `pagina` preservam a lista completa, inclusive nos relatórios. A navegação mantém leituras em memória por 30 segundos e opções de cadastro por 60 segundos, separadas por sessão. Alterações invalidam o cache; o botão Atualizar força nova leitura. Ao retornar a uma tela ou focar a janela, leituras vencidas são atualizadas. Formulários de perfil não usam esse cache.
+
+As respostas da API incluem `Server-Timing` com duração da aplicação, conexão e consultas, sem conteúdo das consultas. Para repetir medições online somente de leitura, use `python back-end/tests/benchmark_read_api.py --url URL_DA_API --token-file ARQUIVO_PRIVADO --output /tmp/ergon-tempos.json`. O arquivo privado pode conter o JWT ou o JSON da sessão. O medidor não registra o token nem os dados dos registros no resultado. Ele requer `curl` e uma sessão válida de gerente; inclui o dashboard quando o JSON identifica o plano Premium.
+
 Para validar o envio real, ensaie convites, recuperação e atualização de OS no ambiente de homologação com SMTP configurado. O empacotamento sem publicação é `uv run pywrangler deploy --dry-run --secrets-file .env.production`, dentro de `back-end`. O build prepara `.wrangler/runtime` com os módulos da API; ambientes virtuais, scripts privados e testes ficam fora do pacote.
 
 ## Decisões desta entrega

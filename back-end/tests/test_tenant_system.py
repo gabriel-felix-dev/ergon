@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 
 import app as api_app
 import auth
+import db
 from db import execute, one, transaction
 
 PASSWORD = 'Teste1!a'
@@ -189,6 +190,54 @@ class TenantSystemTest(unittest.TestCase):
         self.assertEqual(self.req('GET','/operacao/resumo',self.tech2,expected=200)[1]['atualizadasSolicitacoes'],0)
         self.req('POST',f'/operacao/solicitacoes/{rid}/respostas',self.manager,{'mensagem':'Obrigado'},201)
         self.assertEqual(self.req('GET','/operacao/resumo',self.manager,expected=200)[1]['atualizadasSolicitacoes'],0)
+
+    def test_pagination_search_and_totals_remain_tenant_scoped(self):
+        with transaction() as c:
+            execute(c, '''INSERT INTO public."Solicitacao" ("IdAssistenciaTecnica","IdAutor","Assunto","Descricao")
+                SELECT 1,3,'Solicitação ' || n,'Diagnóstico' FROM generate_series(1,121) n''')
+            execute(c, '''INSERT INTO public."Solicitacao" ("IdAssistenciaTecnica","IdAutor","Assunto","Descricao")
+                VALUES (2,2,'Solicitação externa','Diagnóstico'),(1,4,'Reservada','Outro técnico'),(1,3,'Peça 100%','Literal')''')
+        first = self.req('GET','/operacao/solicitacoes?pagina=1&limite=50',self.tech,expected=200)[1]
+        second = self.req('GET','/operacao/solicitacoes?pagina=2&limite=50',self.tech,expected=200)[1]
+        self.assertEqual(first['total'],122)
+        self.assertEqual(len(first['itens']),50)
+        self.assertEqual(len(second['itens']),50)
+        self.assertFalse({r['Id'] for r in first['itens']} & {r['Id'] for r in second['itens']})
+        empty = self.req('GET','/operacao/solicitacoes?pagina=10',self.tech,expected=200)[1]
+        self.assertEqual(empty['itens'],[])
+        self.assertEqual(empty['total'],122)
+        literal = self.req('GET','/operacao/solicitacoes?pagina=1&busca=%25',self.tech,expected=200)[1]
+        self.assertEqual(literal['total'],1)
+        self.assertEqual(literal['itens'][0]['Assunto'],'Peça 100%')
+        self.assertEqual(self.req('GET','/operacao/solicitacoes?pagina=1',self.other,expected=200)[1]['total'],1)
+        for query in ('pagina=0','pagina=x','pagina=1&limite=101','pagina=1&limite=0'):
+            self.req('GET','/operacao/solicitacoes?'+query,self.manager,expected=400)
+
+    def test_summary_and_clients_use_constant_queries_and_one_connection(self):
+        with transaction() as c:
+            execute(c, '''INSERT INTO public."ClienteConta" ("Email") SELECT 'cliente' || n || '@bulk.local' FROM generate_series(1,120) n''')
+            execute(c, '''INSERT INTO public."ClienteAssistencia" ("IdAssistenciaTecnica","IdConta","Nome","Celular")
+                SELECT 1,"Id",'Cliente ' || "Id",'11999999999' FROM public."ClienteConta"''')
+            execute(c, '''INSERT INTO public."Solicitacao" ("IdAssistenciaTecnica","IdAutor","Assunto","Descricao")
+                SELECT 1,3,'Solicitação ' || n,'Diagnóstico' FROM generate_series(1,120) n''')
+            execute(c, '''INSERT INTO public."RespostaSolicitacao" ("IdAssistenciaTecnica","IdSolicitacao","IdAutor","Mensagem")
+                SELECT 1,"Id",3,'Atualização' FROM public."Solicitacao"''')
+        for path, expected_queries in (('/operacao/resumo',4),('/operacao/clientes?pagina=1',2),('/operacao/opcoes',2)):
+            with self.subTest(path=path), patch.object(db,'_connect',wraps=db._connect) as connect, patch.object(db,'_query',wraps=db._query) as query:
+                value=self.req('GET',path,self.manager,expected=200)[1]
+                self.assertEqual(connect.call_count,1)
+                self.assertEqual(query.call_count,expected_queries)
+            if path.endswith('resumo'):
+                self.assertEqual(value['atualizadasSolicitacoes'],120)
+            elif 'clientes?' in path:
+                self.assertEqual(value['total'],120)
+                self.assertEqual(len(value['itens']),50)
+                self.assertTrue(all(r['Email'].endswith('@bulk.local') for r in value['itens']))
+            else:
+                self.assertEqual(len(value['clientes']),120)
+                self.assertEqual(value['fornecedores'],[])
+        found=self.req('GET','/operacao/clientes?pagina=1&busca=cliente120%40bulk.local',self.manager,expected=200)[1]
+        self.assertEqual(found['total'],1)
 
     def test_inventory_reservation_and_release(self):
         piece=self.req('POST','/operacao/pecas',self.manager,{'Nome':'Tela','Marca':'X','Modelo':'Y','Quantidade':1},201)[1]
