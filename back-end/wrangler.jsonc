@@ -9,8 +9,8 @@
   },
   "compatibility_date": "2026-11-30",
   "compatibility_flags": ["python_workers"],
-  // Executa a API perto do banco usado pelo Hyperdrive.
-  "placement": { "host": "db.haeupxomvwepznvvzari.supabase.co:5432" },
+  // Região do Supabase usado pelo Hyperdrive (pooler ca-central-1).
+  "placement": { "region": "aws:ca-central-1" },
   "triggers": { "crons": ["0 12 * * *"] },
   "hyperdrive": [
     {

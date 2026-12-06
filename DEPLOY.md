@@ -176,7 +176,7 @@ Se estiver usando a conta e o recurso originais, preserve o ID. Em outra conta, 
 
 Mantenha o nome do binding `HYPERDRIVE`, usado em `back-end/db.py`. Não cole senhas no `wrangler.jsonc`.
 
-A configuração `placement.host` em `wrangler.jsonc` indica o host público do banco para a Cloudflare executar a API perto dele. Ao trocar o banco do Hyperdrive, atualize também esse host e a porta. Esse campo não contém usuário nem senha. O cache de consultas do Hyperdrive permanece desativado; a reutilização temporária de dados da navegação acontece na memória de cada sessão do navegador.
+A configuração `placement.region` em `wrangler.jsonc` usa `aws:ca-central-1`, a região do Supabase identificada no host do pooler de produção. Ela orienta a Cloudflare a executar a API perto do banco. Ao trocar a região do banco do Hyperdrive, atualize também esse campo. O cache de consultas do Hyperdrive permanece desativado; a reutilização temporária de dados da navegação acontece na memória de cada sessão do navegador.
 
 ### 5.3. Publicar primeiro o Worker privado de email
 
