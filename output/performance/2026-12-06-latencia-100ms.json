@@ -1,0 +1,1162 @@
+{
+  "date": "2026-12-06",
+  "requested_threshold_ms": 100,
+  "conclusions": {
+    "prepared_navigation_all_samples_under_100": true,
+    "new_api_requests_all_under_100": false,
+    "all_server_processing_samples_under_100": false,
+    "scope": "A meta foi atingida no clique até a exibição de telas já preparadas. Não foi atingida no tempo total de requisições novas à API, nem em todas as amostras de processamento do servidor.",
+    "previous_browser_method_all_samples_under_100": false
+  },
+  "methodology": {
+    "http": "Cinco GETs sequenciais por endpoint, mesma assistência e gerente Premium antes/depois, curl com nova conexão por chamada. Tempo inclui DNS/TCP/TLS, rede, aplicação e recebimento do corpo. Autenticação validada no banco em cada chamada.",
+    "server": "Server-Timing app;dur medido pela API. Inclui consulta de sessão e consultas de dados; não inclui viagem do navegador até a Cloudflare nem teardown.",
+    "navigation": "Clique real capturado no navegador até dois frames após conteúdo pronto (aria-busy=false). Preparação e rede medidas separadamente; nenhuma gravação em produção.",
+    "preparation": "Esperou carregamento inicial e ociosidade da rede antes dos cliques. preparation_ms inclui 500 ms de espera de networkidle; dados são antecipados em segundo plano. A tela inicial já estava disponível durante a preparação.",
+    "comparison_limit": "A medição display_ms começa no evento real de clique. automation_ms inclui também Playwright e difere da metodologia de navegação do relatório anterior. Tempos de desenvolvimento local não são comparados com os de produção.",
+    "production_test": "Somente consultas e abertura/fechamento de formulários, sem gravar dados de negócio ou executar pagamentos. Nenhuma migração de banco."
+  },
+  "online_navigation": {
+    "at": "2026-12-06T20:25:15.365Z",
+    "base": "https://ergon-web-cre.pages.dev",
+    "preparation_ms": 5371,
+    "methodology": "Clique real capturado no navegador até dois frames após conteúdo pronto (aria-busy=false). Preparação e rede medidas separadamente; nenhuma gravação em produção.",
+    "count": 30,
+    "median_ms": 26.2,
+    "p95_ms": 31.5,
+    "max_ms": 31.6,
+    "under_100_ms": 30
+  },
+  "compiled_local_with_50_rows": {
+    "at": "2026-12-06T20:23:03.887Z",
+    "base": "http://127.0.0.1:4176",
+    "preparation_ms": 657,
+    "methodology": "Clique real capturado no navegador até dois frames após conteúdo pronto (aria-busy=false). Preparação e rede medidas separadamente; nenhuma gravação em produção.",
+    "count": 30,
+    "median_ms": 27.6,
+    "p95_ms": 31.9,
+    "max_ms": 37.3,
+    "under_100_ms": 30
+  },
+  "api_comparison": {
+    "/health": {
+      "http_before_median_ms": 337.6,
+      "http_after_median_ms": 433.6,
+      "server_before_median_ms": 0.0,
+      "server_after_median_ms": 0.0,
+      "server_after_max_ms": 0.0,
+      "http_all_samples_under_100": false,
+      "server_all_samples_under_100": true
+    },
+    "/operacao/resumo": {
+      "http_before_median_ms": 1084.3,
+      "http_after_median_ms": 569.3,
+      "server_before_median_ms": 724.0,
+      "server_after_median_ms": 116.0,
+      "server_after_max_ms": 140.0,
+      "http_all_samples_under_100": false,
+      "server_all_samples_under_100": false
+    },
+    "/operacao/opcoes": {
+      "http_before_median_ms": 1012.4,
+      "http_after_median_ms": 477.4,
+      "server_before_median_ms": 503.0,
+      "server_after_median_ms": 96.0,
+      "server_after_max_ms": 107.0,
+      "http_all_samples_under_100": false,
+      "server_all_samples_under_100": false
+    },
+    "/operacao/clientes": {
+      "http_before_median_ms": 882.7,
+      "http_after_median_ms": 473.1,
+      "server_before_median_ms": 419.0,
+      "server_after_median_ms": 94.0,
+      "server_after_max_ms": 105.0,
+      "http_all_samples_under_100": false,
+      "server_all_samples_under_100": false
+    },
+    "/operacao/os": {
+      "http_before_median_ms": 889.0,
+      "http_after_median_ms": 480.6,
+      "server_before_median_ms": 429.0,
+      "server_after_median_ms": 93.0,
+      "server_after_max_ms": 95.0,
+      "http_all_samples_under_100": false,
+      "server_all_samples_under_100": true
+    },
+    "/operacao/solicitacoes": {
+      "http_before_median_ms": 882.1,
+      "http_after_median_ms": 483.1,
+      "server_before_median_ms": 497.0,
+      "server_after_median_ms": 93.0,
+      "server_after_max_ms": 114.0,
+      "http_all_samples_under_100": false,
+      "server_all_samples_under_100": false
+    },
+    "/operacao/dashboard": {
+      "http_before_median_ms": 1194.8,
+      "http_after_median_ms": 477.9,
+      "server_before_median_ms": 824.0,
+      "server_after_median_ms": 96.0,
+      "server_after_max_ms": 105.0,
+      "http_all_samples_under_100": false,
+      "server_all_samples_under_100": false
+    }
+  },
+  "deployment": {
+    "site": "https://ergon-web-cre.pages.dev",
+    "api": "https://ergon-api.gabrielfelix099.workers.dev",
+    "runtime_source_commit": "17cf085720b8b59992c25830222c47f11e5e6a8a",
+    "worker_version": "1ee920ec-909d-4495-bfe3-6f3a99c02cdb",
+    "pages_measured_deployment": "431c7fda-fabe-476e-85da-fe75a6410842"
+  },
+  "validation": {
+    "python_tests_passed": 33,
+    "node_tests_passed": 6,
+    "local_browser_flows": [
+      "tenant-flow.cjs",
+      "navigation-performance.cjs"
+    ],
+    "protocol": "Uma sincronização para SELECT parametrizado contra três do pg8000 original; tipos, dados com caracteres SQL e recuperação após erro verificados no PostgreSQL local.",
+    "production_smoke": "Aprovado: menu, navegação, paginação, tipos de dispositivo, responsável, solicitações e celular; sem erros de JavaScript ou HTTP da API.",
+    "build": "aprovado",
+    "worker_dry_run": "aprovado"
+  },
+  "raw": {
+    "api_before": {
+      "at": "2026-12-06T20:19:56.128770+00:00",
+      "base": "https://ergon-api.gabrielfelix099.workers.dev",
+      "results": {
+        "/health": {
+          "samples_ms": [
+            325.6,
+            338.2,
+            337.6,
+            343.7,
+            336.1
+          ],
+          "median_ms": 337.6,
+          "bytes": 16,
+          "server_timing": [
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\""
+          ]
+        },
+        "/operacao/resumo": {
+          "samples_ms": [
+            1109.8,
+            1299.4,
+            1084.3,
+            1080.3,
+            955.3
+          ],
+          "median_ms": 1084.3,
+          "bytes": 303,
+          "server_timing": [
+            "app;dur=724.0, connect;dur=5.0, db;dur=541.0;desc=\"4 consultas\"",
+            "app;dur=831.0, connect;dur=2.0, db;dur=616.0;desc=\"4 consultas\"",
+            "app;dur=702.0, connect;dur=3.0, db;dur=491.0;desc=\"4 consultas\"",
+            "app;dur=740.0, connect;dur=3.0, db;dur=513.0;desc=\"4 consultas\"",
+            "app;dur=607.0, connect;dur=3.0, db;dur=424.0;desc=\"4 consultas\""
+          ]
+        },
+        "/operacao/opcoes": {
+          "samples_ms": [
+            1048.2,
+            885.5,
+            1012.4,
+            1093.0,
+            835.9
+          ],
+          "median_ms": 1012.4,
+          "bytes": 219,
+          "server_timing": [
+            "app;dur=573.0, connect;dur=10.0, db;dur=384.0;desc=\"2 consultas\"",
+            "app;dur=449.0, connect;dur=4.0, db;dur=269.0;desc=\"2 consultas\"",
+            "app;dur=669.0, connect;dur=3.0, db;dur=450.0;desc=\"2 consultas\"",
+            "app;dur=442.0, connect;dur=4.0, db;dur=264.0;desc=\"2 consultas\"",
+            "app;dur=503.0, connect;dur=3.0, db;dur=289.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/clientes": {
+          "samples_ms": [
+            762.9,
+            852.8,
+            885.4,
+            890.4,
+            882.7
+          ],
+          "median_ms": 882.7,
+          "bytes": 140,
+          "server_timing": [
+            "app;dur=419.0, connect;dur=4.0, db;dur=237.0;desc=\"2 consultas\"",
+            "app;dur=419.0, connect;dur=5.0, db;dur=237.0;desc=\"2 consultas\"",
+            "app;dur=500.0, connect;dur=3.0, db;dur=285.0;desc=\"2 consultas\"",
+            "app;dur=494.0, connect;dur=4.0, db;dur=280.0;desc=\"2 consultas\"",
+            "app;dur=408.0, connect;dur=4.0, db;dur=234.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/os": {
+          "samples_ms": [
+            883.3,
+            984.0,
+            772.1,
+            898.3,
+            889.0
+          ],
+          "median_ms": 889.0,
+          "bytes": 3,
+          "server_timing": [
+            "app;dur=415.0, connect;dur=5.0, db;dur=236.0;desc=\"2 consultas\"",
+            "app;dur=488.0, connect;dur=3.0, db;dur=278.0;desc=\"2 consultas\"",
+            "app;dur=420.0, connect;dur=3.0, db;dur=238.0;desc=\"2 consultas\"",
+            "app;dur=429.0, connect;dur=5.0, db;dur=243.0;desc=\"2 consultas\"",
+            "app;dur=441.0, connect;dur=8.0, db;dur=254.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/solicitacoes": {
+          "samples_ms": [
+            882.1,
+            873.6,
+            798.7,
+            994.1,
+            902.1
+          ],
+          "median_ms": 882.1,
+          "bytes": 233,
+          "server_timing": [
+            "app;dur=421.0, connect;dur=4.0, db;dur=239.0;desc=\"2 consultas\"",
+            "app;dur=506.0, connect;dur=4.0, db;dur=288.0;desc=\"2 consultas\"",
+            "app;dur=427.0, connect;dur=4.0, db;dur=244.0;desc=\"2 consultas\"",
+            "app;dur=497.0, connect;dur=4.0, db;dur=282.0;desc=\"2 consultas\"",
+            "app;dur=506.0, connect;dur=5.0, db;dur=285.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/dashboard": {
+          "samples_ms": [
+            1108.3,
+            1196.3,
+            1194.8,
+            1291.8,
+            1194.0
+          ],
+          "median_ms": 1194.8,
+          "bytes": 357,
+          "server_timing": [
+            "app;dur=721.0, connect;dur=5.0, db;dur=532.0;desc=\"5 consultas\"",
+            "app;dur=824.0, connect;dur=4.0, db;dur=607.0;desc=\"5 consultas\"",
+            "app;dur=839.0, connect;dur=4.0, db;dur=619.0;desc=\"5 consultas\"",
+            "app;dur=834.0, connect;dur=3.0, db;dur=614.0;desc=\"5 consultas\"",
+            "app;dur=818.0, connect;dur=3.0, db;dur=603.0;desc=\"5 consultas\""
+          ]
+        }
+      }
+    },
+    "api_after": {
+      "at": "2026-12-06T20:23:17.832350+00:00",
+      "base": "https://ergon-api.gabrielfelix099.workers.dev",
+      "results": {
+        "/health": {
+          "samples_ms": [
+            459.7,
+            318.4,
+            433.6,
+            396.5,
+            1322.5
+          ],
+          "median_ms": 433.6,
+          "bytes": 16,
+          "server_timing": [
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\"",
+            "app;dur=0.0, connect;dur=0.0, db;dur=0.0;desc=\"0 consultas\""
+          ]
+        },
+        "/operacao/resumo": {
+          "samples_ms": [
+            569.4,
+            498.0,
+            569.3,
+            593.1,
+            499.0
+          ],
+          "median_ms": 569.3,
+          "bytes": 303,
+          "server_timing": [
+            "app;dur=140.0, connect;dur=4.0, db;dur=136.0;desc=\"2 consultas\"",
+            "app;dur=121.0, connect;dur=2.0, db;dur=119.0;desc=\"2 consultas\"",
+            "app;dur=101.0, connect;dur=14.0, db;dur=87.0;desc=\"2 consultas\"",
+            "app;dur=116.0, connect;dur=2.0, db;dur=114.0;desc=\"2 consultas\"",
+            "app;dur=94.0, connect;dur=7.0, db;dur=87.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/opcoes": {
+          "samples_ms": [
+            476.8,
+            473.2,
+            578.0,
+            477.4,
+            478.4
+          ],
+          "median_ms": 477.4,
+          "bytes": 219,
+          "server_timing": [
+            "app;dur=96.0, connect;dur=2.0, db;dur=94.0;desc=\"2 consultas\"",
+            "app;dur=100.0, connect;dur=2.0, db;dur=98.0;desc=\"2 consultas\"",
+            "app;dur=83.0, connect;dur=4.0, db;dur=79.0;desc=\"2 consultas\"",
+            "app;dur=107.0, connect;dur=2.0, db;dur=105.0;desc=\"2 consultas\"",
+            "app;dur=94.0, connect;dur=2.0, db;dur=92.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/clientes": {
+          "samples_ms": [
+            471.0,
+            475.6,
+            473.1,
+            474.1,
+            471.6
+          ],
+          "median_ms": 473.1,
+          "bytes": 140,
+          "server_timing": [
+            "app;dur=95.0, connect;dur=2.0, db;dur=93.0;desc=\"2 consultas\"",
+            "app;dur=94.0, connect;dur=2.0, db;dur=92.0;desc=\"2 consultas\"",
+            "app;dur=81.0, connect;dur=3.0, db;dur=78.0;desc=\"2 consultas\"",
+            "app;dur=105.0, connect;dur=4.0, db;dur=101.0;desc=\"2 consultas\"",
+            "app;dur=86.0, connect;dur=8.0, db;dur=78.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/os": {
+          "samples_ms": [
+            480.6,
+            474.6,
+            492.9,
+            483.0,
+            475.3
+          ],
+          "median_ms": 480.6,
+          "bytes": 3,
+          "server_timing": [
+            "app;dur=95.0, connect;dur=1.0, db;dur=94.0;desc=\"2 consultas\"",
+            "app;dur=87.0, connect;dur=10.0, db;dur=77.0;desc=\"2 consultas\"",
+            "app;dur=94.0, connect;dur=2.0, db;dur=92.0;desc=\"2 consultas\"",
+            "app;dur=93.0, connect;dur=2.0, db;dur=91.0;desc=\"2 consultas\"",
+            "app;dur=93.0, connect;dur=1.0, db;dur=92.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/solicitacoes": {
+          "samples_ms": [
+            583.8,
+            483.1,
+            581.5,
+            474.0,
+            480.9
+          ],
+          "median_ms": 483.1,
+          "bytes": 233,
+          "server_timing": [
+            "app;dur=82.0, connect;dur=6.0, db;dur=76.0;desc=\"2 consultas\"",
+            "app;dur=114.0, connect;dur=25.0, db;dur=89.0;desc=\"2 consultas\"",
+            "app;dur=94.0, connect;dur=2.0, db;dur=92.0;desc=\"2 consultas\"",
+            "app;dur=93.0, connect;dur=3.0, db;dur=90.0;desc=\"2 consultas\"",
+            "app;dur=86.0, connect;dur=9.0, db;dur=77.0;desc=\"2 consultas\""
+          ]
+        },
+        "/operacao/dashboard": {
+          "samples_ms": [
+            574.3,
+            477.9,
+            475.2,
+            578.2,
+            473.5
+          ],
+          "median_ms": 477.9,
+          "bytes": 357,
+          "server_timing": [
+            "app;dur=102.0, connect;dur=2.0, db;dur=100.0;desc=\"2 consultas\"",
+            "app;dur=105.0, connect;dur=2.0, db;dur=103.0;desc=\"2 consultas\"",
+            "app;dur=96.0, connect;dur=2.0, db;dur=94.0;desc=\"2 consultas\"",
+            "app;dur=89.0, connect;dur=5.0, db;dur=84.0;desc=\"2 consultas\"",
+            "app;dur=80.0, connect;dur=4.0, db;dur=76.0;desc=\"2 consultas\""
+          ]
+        }
+      }
+    },
+    "online_navigation": {
+      "at": "2026-12-06T20:25:15.365Z",
+      "base": "https://ergon-web-cre.pages.dev",
+      "preparation_ms": 5371,
+      "methodology": "Clique real capturado no navegador até dois frames após conteúdo pronto (aria-busy=false). Preparação e rede medidas separadamente; nenhuma gravação em produção.",
+      "count": 30,
+      "median_ms": 26.2,
+      "p95_ms": 31.5,
+      "max_ms": 31.6,
+      "under_100_ms": 30,
+      "results": [
+        {
+          "cycle": 0,
+          "view": "os",
+          "display_ms": 23.4,
+          "automation_ms": 180,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "clientes",
+          "display_ms": 26.5,
+          "automation_ms": 53,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "solicitacoes",
+          "display_ms": 26,
+          "automation_ms": 60,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "pecas",
+          "display_ms": 27.4,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "inicio",
+          "display_ms": 26.8,
+          "automation_ms": 63,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "dashboard",
+          "display_ms": 31.5,
+          "automation_ms": 67,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "os",
+          "display_ms": 26.2,
+          "automation_ms": 58,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "clientes",
+          "display_ms": 26.6,
+          "automation_ms": 61,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "solicitacoes",
+          "display_ms": 25.8,
+          "automation_ms": 63,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "pecas",
+          "display_ms": 26.4,
+          "automation_ms": 61,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "inicio",
+          "display_ms": 25.4,
+          "automation_ms": 63,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "dashboard",
+          "display_ms": 25.7,
+          "automation_ms": 64,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "os",
+          "display_ms": 25.9,
+          "automation_ms": 59,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "clientes",
+          "display_ms": 24.7,
+          "automation_ms": 61,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "solicitacoes",
+          "display_ms": 26.1,
+          "automation_ms": 64,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "pecas",
+          "display_ms": 27.4,
+          "automation_ms": 59,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "inicio",
+          "display_ms": 31.6,
+          "automation_ms": 70,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "dashboard",
+          "display_ms": 19.5,
+          "automation_ms": 109,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "os",
+          "display_ms": 26.3,
+          "automation_ms": 78,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "clientes",
+          "display_ms": 26.6,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "solicitacoes",
+          "display_ms": 26.8,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "pecas",
+          "display_ms": 26.3,
+          "automation_ms": 63,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "inicio",
+          "display_ms": 26.2,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "dashboard",
+          "display_ms": 28.4,
+          "automation_ms": 64,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "os",
+          "display_ms": 25.5,
+          "automation_ms": 59,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "clientes",
+          "display_ms": 26.1,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "solicitacoes",
+          "display_ms": 26.3,
+          "automation_ms": 61,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "pecas",
+          "display_ms": 25.9,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "inicio",
+          "display_ms": 25.9,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "dashboard",
+          "display_ms": 25.7,
+          "automation_ms": 59,
+          "requests": []
+        }
+      ]
+    },
+    "compiled_local_navigation": {
+      "at": "2026-12-06T20:23:03.887Z",
+      "base": "http://127.0.0.1:4176",
+      "preparation_ms": 657,
+      "methodology": "Clique real capturado no navegador até dois frames após conteúdo pronto (aria-busy=false). Preparação e rede medidas separadamente; nenhuma gravação em produção.",
+      "count": 30,
+      "median_ms": 27.6,
+      "p95_ms": 31.9,
+      "max_ms": 37.3,
+      "under_100_ms": 30,
+      "results": [
+        {
+          "cycle": 0,
+          "view": "os",
+          "display_ms": 27.7,
+          "automation_ms": 151,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "clientes",
+          "display_ms": 27.2,
+          "automation_ms": 64,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "solicitacoes",
+          "display_ms": 26.7,
+          "automation_ms": 69,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "pecas",
+          "display_ms": 27.6,
+          "automation_ms": 52,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "inicio",
+          "display_ms": 28.3,
+          "automation_ms": 61,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "dashboard",
+          "display_ms": 31.2,
+          "automation_ms": 68,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "os",
+          "display_ms": 27.3,
+          "automation_ms": 57,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "clientes",
+          "display_ms": 28,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "solicitacoes",
+          "display_ms": 25.5,
+          "automation_ms": 67,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "pecas",
+          "display_ms": 26.8,
+          "automation_ms": 55,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "inicio",
+          "display_ms": 28.4,
+          "automation_ms": 63,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "dashboard",
+          "display_ms": 28,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "os",
+          "display_ms": 28.5,
+          "automation_ms": 63,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "clientes",
+          "display_ms": 28.6,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "solicitacoes",
+          "display_ms": 28.2,
+          "automation_ms": 68,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "pecas",
+          "display_ms": 28.8,
+          "automation_ms": 62,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "inicio",
+          "display_ms": 20,
+          "automation_ms": 80,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "dashboard",
+          "display_ms": 28.8,
+          "automation_ms": 63,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "os",
+          "display_ms": 28.4,
+          "automation_ms": 68,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "clientes",
+          "display_ms": 37.3,
+          "automation_ms": 116,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "solicitacoes",
+          "display_ms": 31.9,
+          "automation_ms": 95,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "pecas",
+          "display_ms": 25.6,
+          "automation_ms": 72,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "inicio",
+          "display_ms": 26,
+          "automation_ms": 61,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "dashboard",
+          "display_ms": 25.2,
+          "automation_ms": 59,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "os",
+          "display_ms": 24.9,
+          "automation_ms": 61,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "clientes",
+          "display_ms": 24.3,
+          "automation_ms": 59,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "solicitacoes",
+          "display_ms": 27.7,
+          "automation_ms": 72,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "pecas",
+          "display_ms": 25.3,
+          "automation_ms": 78,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "inicio",
+          "display_ms": 26.1,
+          "automation_ms": 61,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "dashboard",
+          "display_ms": 26.7,
+          "automation_ms": 61,
+          "requests": []
+        }
+      ]
+    },
+    "development_navigation": {
+      "at": "2026-12-06T20:20:37.304Z",
+      "base": "http://127.0.0.1:5176",
+      "preparation_ms": 767,
+      "methodology": "Clique real capturado no navegador até dois frames após conteúdo pronto (aria-busy=false). Preparação e rede medidas separadamente; nenhuma gravação em produção.",
+      "count": 30,
+      "median_ms": 49.1,
+      "p95_ms": 308,
+      "max_ms": 314.5,
+      "under_100_ms": 24,
+      "results": [
+        {
+          "cycle": 0,
+          "view": "os",
+          "display_ms": 64.1,
+          "automation_ms": 142,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "clientes",
+          "display_ms": 58.7,
+          "automation_ms": 101,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "solicitacoes",
+          "display_ms": 308,
+          "automation_ms": 344,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "pecas",
+          "display_ms": 77.5,
+          "automation_ms": 147,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "inicio",
+          "display_ms": 40.3,
+          "automation_ms": 71,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "dashboard",
+          "display_ms": 67.5,
+          "automation_ms": 108,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "os",
+          "display_ms": 48.1,
+          "automation_ms": 83,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "clientes",
+          "display_ms": 46.1,
+          "automation_ms": 77,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "solicitacoes",
+          "display_ms": 314.5,
+          "automation_ms": 350,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "pecas",
+          "display_ms": 43,
+          "automation_ms": 100,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "inicio",
+          "display_ms": 42.1,
+          "automation_ms": 81,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "dashboard",
+          "display_ms": 52.3,
+          "automation_ms": 86,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "os",
+          "display_ms": 101.3,
+          "automation_ms": 172,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "clientes",
+          "display_ms": 46.1,
+          "automation_ms": 79,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "solicitacoes",
+          "display_ms": 302.1,
+          "automation_ms": 335,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "pecas",
+          "display_ms": 46.9,
+          "automation_ms": 103,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "inicio",
+          "display_ms": 45.1,
+          "automation_ms": 83,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "dashboard",
+          "display_ms": 55,
+          "automation_ms": 117,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "os",
+          "display_ms": 51.5,
+          "automation_ms": 107,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "clientes",
+          "display_ms": 45.9,
+          "automation_ms": 72,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "solicitacoes",
+          "display_ms": 276.4,
+          "automation_ms": 310,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "pecas",
+          "display_ms": 50.7,
+          "automation_ms": 86,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "inicio",
+          "display_ms": 40.2,
+          "automation_ms": 99,
+          "requests": []
+        },
+        {
+          "cycle": 3,
+          "view": "dashboard",
+          "display_ms": 53.3,
+          "automation_ms": 93,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "os",
+          "display_ms": 47.5,
+          "automation_ms": 72,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "clientes",
+          "display_ms": 39.7,
+          "automation_ms": 77,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "solicitacoes",
+          "display_ms": 276.6,
+          "automation_ms": 317,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "pecas",
+          "display_ms": 40.2,
+          "automation_ms": 70,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "inicio",
+          "display_ms": 36.6,
+          "automation_ms": 75,
+          "requests": []
+        },
+        {
+          "cycle": 4,
+          "view": "dashboard",
+          "display_ms": 49.1,
+          "automation_ms": 75,
+          "requests": []
+        }
+      ]
+    },
+    "previous_browser_method": {
+      "at": "2026-12-06T20:26:48.756Z",
+      "results": [
+        {
+          "cycle": 0,
+          "view": "os",
+          "visible_ms": 92,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "clientes",
+          "visible_ms": 45,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "solicitacoes",
+          "visible_ms": 50,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "pecas",
+          "visible_ms": 45,
+          "requests": []
+        },
+        {
+          "cycle": 0,
+          "view": "inicio",
+          "visible_ms": 48,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "os",
+          "visible_ms": 107,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "clientes",
+          "visible_ms": 47,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "solicitacoes",
+          "visible_ms": 51,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "pecas",
+          "visible_ms": 48,
+          "requests": []
+        },
+        {
+          "cycle": 1,
+          "view": "inicio",
+          "visible_ms": 48,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "os",
+          "visible_ms": 94,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "clientes",
+          "visible_ms": 81,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "solicitacoes",
+          "visible_ms": 41,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "pecas",
+          "visible_ms": 47,
+          "requests": []
+        },
+        {
+          "cycle": 2,
+          "view": "inicio",
+          "visible_ms": 54,
+          "requests": []
+        }
+      ]
+    }
+  },
+  "previous_browser_method": {
+    "methodology": "Método anterior: Date.now antes da chamada Playwright click até o conteúdo visível; inclui custo da automação.",
+    "count": 15,
+    "median_ms": 48,
+    "max_ms": 107,
+    "under_100_ms": 14
+  }
+}

@@ -98,6 +98,8 @@ O [comparativo de desempenho de 06/12/2026](output/performance/2026-12-06.json) 
 
 Para medir o clique até a apresentação dos dados no navegador, use `front-end/tests/measure-navigation.cjs` com Playwright e as variáveis `ERGON_MEASURE_URL`, `ERGON_MEASURE_SESSION_FILE` (JSON privado da sessão) e `ERGON_MEASURE_OUTPUT`. O relatório separa preparação inicial, tempo de apresentação, tempo da automação e chamadas à API. Dados antecipados ou em cache não equivalem a uma requisição nova abaixo de 100 ms; rede, TLS e inicialização do Worker continuam no tempo total HTTP.
 
+A [avaliação da meta de 100 ms](output/performance/2026-12-06-latencia-100ms.json) registra a segunda rodada de otimizações. As 30 trocas de telas preparadas ficaram abaixo da meta no evento de clique até a exibição, enquanto as requisições HTTP novas continuaram acima de 100 ms. O arquivo mantém também as amostras da metodologia anterior, incluindo resultados acima da meta.
+
 Para validar o envio real, ensaie convites, recuperação e atualização de OS no ambiente de homologação com SMTP configurado. O empacotamento sem publicação é `uv run pywrangler deploy --dry-run --secrets-file .env.production`, dentro de `back-end`. O build prepara `.wrangler/runtime` com os módulos da API; ambientes virtuais, scripts privados e testes ficam fora do pacote.
 
 ## Decisões desta entrega
