@@ -173,7 +173,7 @@ def accept_invite(token, data):
         else:
             execute(c, 'SELECT pg_advisory_xact_lock_shared(79132001)')
             from tenant_services import cpf
-            manager_cpf = cpf(data.get('cpf'))
+            manager_cpf = cpf(data.get('cpf'), 'CPF do gerente')
             if _has_email(c, 'GerenteAssistencia', target):
                 raise RuleError('Email já cadastrado', 409)
             business = data.get('assistencia')

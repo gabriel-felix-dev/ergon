@@ -492,6 +492,7 @@ O Cron da Cloudflare não existe no Flask local. Para acionar manualmente a emis
 | Falha de autorização no deploy | Confira `uv run pywrangler whoami`, a conta e as permissões sobre os Workers e Hyperdrive. |
 | Hyperdrive não encontrado | O ID em `wrangler.jsonc` precisa existir na conta autenticada. |
 | Login online falha ou CORS bloqueia | Confira `VITE_API_URL`, `FRONTEND_ORIGIN` e a URL aberta. Refaça os deploys dos componentes cuja configuração mudou. |
+| Convite retorna `CPF inválido` sem exibir o campo CPF | O frontend publicado está desatualizado em relação à API. Publique no Pages a branch atual conforme a seção 7 e confira o commit do deploy de produção. O cadastro de assistência e o convite de gerente devem exibir `CPF do gerente`; o de administrador não exige CPF. A assistência também exige CNPJ, confirmação do email comercial e endereço com campos separados. |
 | API responde health, mas retorna 500/503 ao consultar dados | Confira banco ativo, migração 001, Hyperdrive e logs. Para scripts locais, confira `DATABASE_URL`. |
 | Emails online não chegam | Confira SMTP, porta 587, remetente e senha de aplicativo. Republique `ergon-mailer` após mudar suas credenciais. |
 | Emails locais não aparecem | Confira se a captura está ativa, porta 1025, TLS false e ausência de credenciais SMTP. |

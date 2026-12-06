@@ -100,14 +100,16 @@ def validate_date(value):
         raise RuleError('Data inválida') from None
 
 
-def cpf(value):
+def cpf(value, label='CPF'):
+    if not value or not value.strip():
+        raise RuleError(f'Informe o {label}')
     value = re.sub(r'\D', '', value or '')
     if len(value) != 11 or len(set(value)) == 1:
-        raise RuleError('CPF inválido')
+        raise RuleError(f'{label} inválido')
     for length in (9, 10):
         digit = (sum(int(value[i]) * (length + 1 - i) for i in range(length)) * 10 % 11) % 10
         if digit != int(value[length]):
-            raise RuleError('CPF inválido')
+            raise RuleError(f'{label} inválido')
     return value
 
 
@@ -461,7 +463,7 @@ def accept_invite(token, data):
         if row['Email'] != email:
             raise RuleError('Use o email do convite')
         employee_limit(c, user, row['Tipo'])
-        document = cpf(data.get('cpf')) if row['Tipo'] == 'Gerente' else ''
+        document = cpf(data.get('cpf'), 'CPF do gerente') if row['Tipo'] == 'Gerente' else ''
         execute(c, '''INSERT INTO public."GerenteAssistencia" ("IdAssistenciaTecnica","Nome","Email","Celular","SenhaHash","Tipo","Cpf")
             VALUES (%s,%s,%s,%s,%s,%s,%s)''', (user['assistenciaId'], required(data, 'nome', 150), email, required(data, 'celular', 30), digest, row['Tipo'], document))
         execute(c, '''UPDATE public."TokenAssistencia" SET "UsadoEm"=NOW() WHERE "Id"=%s''', (row['Id'],))

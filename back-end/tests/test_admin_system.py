@@ -81,6 +81,14 @@ class AdminSystemTest(TestCase):
                                    'confirmacaoEmail': 'contato@example.test', 'logradouro': 'Rua Teste', 'numero': '1',
                                    'bairro': 'Centro', 'cep': '59000000', 'cidade': 'Natal', 'estado': 'RN',
                                    'endereco': 'Rua Teste 1', 'planoId': plan['Id']}}
+        for value, message in ((None, 'Informe o CPF do gerente'), ('11111111111', 'CPF do gerente inválido')):
+            with self.subTest(cpf=value):
+                status, error = self.request('POST', f'/api/convites/{invite}/aceitar', data={**manager, 'cpf': value})
+                self.assertEqual(status, 400)
+                self.assertEqual(error['erro'], message)
+                self.assertEqual(self.request('GET', f'/api/convites/{invite}')[0], 200)
+                self.assertEqual(self.request('GET', '/api/assistencias', common)[1], [])
+        manager['cpf'] = '529.982.247-25'
         self.assertEqual(self.request('POST', f'/api/convites/{invite}/aceitar', data=manager)[0], 201)
         status, businesses = self.request('GET', '/api/assistencias', common)
         self.assertEqual(status, 200)

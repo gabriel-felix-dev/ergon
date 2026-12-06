@@ -132,6 +132,23 @@ class TenantSystemTest(unittest.TestCase):
             self.req('POST',f'/convites/{token}/aceitar',data={'nome':email,'email':email,'confirmacaoEmail':email,'celular':'11999999999','senha':PASSWORD,'confirmacaoSenha':PASSWORD},expected=201)
         self.req('POST','/operacao/convites',self.other,{'email':'sexto@test.local','tipo':'Tecnico'},409)
 
+    def test_manager_invitation_requires_cpf_and_can_be_corrected(self):
+        email = 'novo-gerente@test.local'
+        self.req('POST', '/operacao/convites', self.manager, {'email': email, 'tipo': 'Gerente'}, 201)
+        token = self.sent[-1][2]
+        self.assertEqual(self.req('GET', f'/convites/{token}', expected=200)[1]['Tipo'], 'Gerente')
+        payload = {'nome': 'Novo Gerente', 'email': email, 'confirmacaoEmail': email,
+                   'celular': '11999999999', 'senha': PASSWORD, 'confirmacaoSenha': PASSWORD}
+        for value, message in ((None, 'Informe o CPF do gerente'), ('11111111111', 'CPF do gerente inválido')):
+            with self.subTest(cpf=value):
+                error = self.req('POST', f'/convites/{token}/aceitar', data={**payload, 'cpf': value}, expected=400)[1]
+                self.assertEqual(error['erro'], message)
+                self.req('GET', f'/convites/{token}', expected=200)
+        self.req('POST', f'/convites/{token}/aceitar', data={**payload, 'cpf': '529.982.247-25'}, expected=201)
+        self.req('GET', f'/convites/{token}', expected=404)
+        with transaction() as c:
+            self.assertEqual(one(c, 'SELECT "Cpf" FROM public."GerenteAssistencia" WHERE "Email"=%s', (email,))['Cpf'], '52998224725')
+
     def test_employee_pending_work_and_last_manager(self):
         self.req('DELETE','/operacao/perfil',self.manager,{'senha':PASSWORD},409)
         order=self.order()
