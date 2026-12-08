@@ -376,17 +376,21 @@ def charges(month, year, assistance_id=None):
             (month, year, assistance_id, assistance_id))
 
 
+def _charge_details(c, charge_id):
+    row = one(c, '''SELECT b."Id", b."Mes", b."Ano", b."Valor", b."Paga", b."DataPagamento",
+        b."GeradoEm", a."Id" AS "AssistenciaId", a."Nome" AS "Assistencia", p."Nome" AS "Plano"
+        FROM public."CobrancaAssinatura" b
+        JOIN public."AssistenciaTecnica" a ON a."Id" = b."IdAssistenciaTecnica"
+        JOIN public."PlanoAssinatura" p ON p."Id" = b."IdPlanoAssinatura"
+        WHERE b."Id" = %s AND b."Ativo"''', (charge_id,))
+    if not row:
+        raise RuleError('Cobrança não encontrada', 404)
+    return row
+
+
 def charge(charge_id):
     with transaction(read_only=True) as c:
-        row = one(c, '''SELECT b."Id", b."Mes", b."Ano", b."Valor", b."Paga", b."DataPagamento",
-            b."GeradoEm", a."Id" AS "AssistenciaId", a."Nome" AS "Assistencia", p."Nome" AS "Plano"
-            FROM public."CobrancaAssinatura" b
-            JOIN public."AssistenciaTecnica" a ON a."Id" = b."IdAssistenciaTecnica"
-            JOIN public."PlanoAssinatura" p ON p."Id" = b."IdPlanoAssinatura"
-            WHERE b."Id" = %s AND b."Ativo"''', (charge_id,))
-        if not row:
-            raise RuleError('Cobrança não encontrada', 404)
-        return row
+        return _charge_details(c, charge_id)
 
 
 def update_charge(charge_id, data):
@@ -405,7 +409,7 @@ def update_charge(charge_id, data):
             raise RuleError('Cobrança paga não pode ser editada', 409)
         execute(c, '''UPDATE public."CobrancaAssinatura" SET "Valor" = %s, "Mes" = %s, "Ano" = %s
             WHERE "Id" = %s''', (value, month, year, charge_id))
-    return charge(charge_id)
+        return _charge_details(c, charge_id)
 
 
 def delete_charge(user, charge_id):
@@ -425,13 +429,15 @@ def project_charges(month, year):
     if month not in range(1, 13) or year not in range(2000, 10000):
         raise RuleError('Mês ou ano inválido')
     with transaction(read_only=True) as c:
-        result = one(c, '''SELECT COUNT(*)::int AS "Emitidas", COALESCE(SUM("Valor"), 0) AS "ValorEmitido"
-            FROM public."CobrancaAssinatura" WHERE "Ativo" AND "Mes" = %s AND "Ano" = %s''', (month, year))
-        pending = one(c, '''SELECT COUNT(*)::int AS "Novas", COALESCE(SUM(p."ValorMensal"), 0) AS "ValorAGerar"
+        result = one(c, '''SELECT issued.*, pending.* FROM (
+            SELECT COUNT(*)::int AS "Emitidas", COALESCE(SUM("Valor"), 0) AS "ValorEmitido"
+            FROM public."CobrancaAssinatura" WHERE "Ativo" AND "Mes" = %s AND "Ano" = %s
+        ) issued CROSS JOIN (
+            SELECT COUNT(*)::int AS "Novas", COALESCE(SUM(p."ValorMensal"), 0) AS "ValorAGerar"
             FROM public."AssistenciaTecnica" a JOIN public."PlanoAssinatura" p ON p."Id" = a."IdPlanoAssinatura"
             WHERE a."Ativo" AND NOT EXISTS (SELECT 1 FROM public."CobrancaAssinatura" b
-                WHERE b."IdAssistenciaTecnica" = a."Id" AND b."Mes" = %s AND b."Ano" = %s)''', (month, year))
-        result.update(pending)
+                WHERE b."IdAssistenciaTecnica" = a."Id" AND b."Mes" = %s AND b."Ano" = %s)
+        ) pending''', (month, year, month, year))
         return {**result, 'Mes': month, 'Ano': year, 'Total': result['Emitidas'] + result['Novas'],
                 'ValorTotal': result['ValorEmitido'] + result['ValorAGerar']}
 

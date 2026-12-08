@@ -12,7 +12,7 @@ const longName = 'Gabriel de Teste com Sobrenome Muito Longo para Conferência d
 
 ;(async () => {
   fs.mkdirSync(output, {recursive:true})
-  const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe'})
+  const browser = await chromium.launch({headless:true, ...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {})})
   const errors = [], writes = [], cepCalls = [], unexpected = []
   const context = await browser.newContext({viewport:{width:1440,height:1000},locale:'pt-BR'})
   let legacy = false, mode = 'success', releaseLookup
@@ -24,6 +24,7 @@ const longName = 'Gabriel de Teste com Sobrenome Muito Longo para Conferência d
       if (['delayed','timeout'].includes(selectedMode)) await new Promise(resolve => { releaseLookup = resolve })
       if (selectedMode === 'offline') return route.abort('failed')
       if (selectedMode === 'server-error') return route.fulfill({status:503,body:'Unavailable'})
+      if (selectedMode === 'generic') return route.fulfill({json:{logradouro:'',bairro:'',localidade:'São Paulo',uf:'SP'}})
       return route.fulfill({json:selectedMode === 'missing' ? {erro:true} : address})
     }
     if (url.origin !== new URL(base).origin) { unexpected.push(req.url()); return route.abort() }
@@ -101,6 +102,11 @@ const longName = 'Gabriel de Teste com Sobrenome Muito Longo para Conferência d
     await main.getByLabel('CEP',{exact:true}).fill('99999999')
     await expect(main.locator('.address-hint')).toContainText('CEP não encontrado')
     await expect(main.getByLabel('Logradouro',{exact:true})).toHaveValue('Praça da Sé')
+    mode = 'generic'
+    await main.getByLabel('CEP',{exact:true}).fill('77777777')
+    await expect(main.getByLabel('Logradouro',{exact:true})).toHaveValue('')
+    await expect(main.getByLabel('Bairro',{exact:true})).toHaveValue('')
+    await expect(main.getByLabel('Número',{exact:true})).toHaveValue('42')
     for (mode of ['offline','server-error']) {
       await main.getByLabel('CEP',{exact:true}).fill(mode === 'offline' ? '11111111':'22222222')
       await expect.poll(() => cepCalls.at(-1)).toBe(`/ws/${mode === 'offline' ? '11111111':'22222222'}/json/`)
@@ -137,7 +143,7 @@ const longName = 'Gabriel de Teste com Sobrenome Muito Longo para Conferência d
     for (legacy of [false,true]) {
       await auth('Administrador Comum')
       await page.getByRole('navigation').getByRole('button',{name:'Assistências',exact:true}).click()
-      await page.getByRole('button',{name:'Ver perfil'}).click()
+      await page.getByRole('button',{name:business.Nome,exact:true}).click()
       await page.getByRole('button',{name:'Editar dados'}).click()
       const dialog = page.getByRole('dialog')
       if (legacy) {

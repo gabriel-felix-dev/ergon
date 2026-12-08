@@ -64,15 +64,9 @@ Para ensaiar sem envio externo, rode `back-end/.venv/bin/python back-end/tests/s
 
 ## QA administrativo
 
-Cobranças abrem os mesmos detalhes na lista de pagamentos e no histórico da assistência. Ambos os administradores podem editar valor, mês e ano enquanto a cobrança estiver em aberto; assistência e plano de emissão são preservados. Só o Master pode excluir logicamente uma cobrança em aberto. A correção manual de pagamentos já existente continua disponível aos administradores. A exclusão retira o registro das listagens, relatórios, totais e mensalidades do gerente, sem apagar dados ou permitir regenerar a cobrança no mesmo período.
-
-A lista de pagamentos inclui filtro de assistência com pesquisa por nome e até 10 opções por consulta, inclusive assistências inativas com histórico. A simulação soma os valores reais já emitidos e os planos atuais de assistências ativas ainda sem cobrança no mês/ano selecionado; não escreve no banco. O dashboard usa seleção mensal com navegação entre meses, e o cartão Assistências conta somente cadastros ativos.
-
-**Publicação:** aplicar a migração 005 após as anteriores e antes da API; depois publicar o frontend. A coluna `CobrancaAssinatura.Ativo` recebe `TRUE` para os registros existentes, preservando pagamentos, valores, vínculos, unicidade e RLS. Não exige recadastrar dados.
-
 Para reproduzir o QA de navegador, use banco LOCAL descartável `ergon_admin_test` com esquema até 005. Na pasta `back-end`, inicie `PYTHONPATH=. python tests/serve_admin_qa.py` com `DATABASE_URL` local e `JWT_SECRET` de teste; o servidor recria fixtures locais e atende em `127.0.0.1:5019`. No Vite, defina `ERGON_DEV_API_TARGET=http://127.0.0.1:5019`, deixe `VITE_API_URL` vazio e use porta 5189. Execute `node front-end/tests/admin-qa.cjs` com Playwright disponível (`PLAYWRIGHT_MODULE` e `CHROME_PATH` são opcionais). Ele verifica ambos os perfis, edição pela lista e histórico, bloqueio de cobranças pagas, exclusão, pesquisa além das 10 opções iniciais, simulação sem emissão e navegação dezembro/janeiro, com capturas desktop/mobile em `temp/tenant-verification/admin-qa`.
 
-Execute `test_admin_charge_migration.py` separadamente em um banco LOCAL **vazio** chamado `ergon_admin_migration_test`; esse teste aplica o esquema legado e a migração 005 duas vezes para verificar preservação e idempotência. O teste administrativo anterior permanece em `test_admin_system.py`.
+Execute `test_admin_charge_migration.py` separadamente em um banco LOCAL **vazio** chamado `ergon_admin_migration_test`; esse teste aplica o esquema legado e a migração 005 duas vezes para verificar preservação e idempotência. Execute também `test_admin_charges.py` no banco `ergon_admin_test`.
 
 ## Cobranças automáticas
 
@@ -85,7 +79,7 @@ Para a integração administrativa, use um banco descartável chamado `ergon_adm
 ```sh
 JWT_SECRET='segredo-local-com-mais-de-trinta-e-dois-caracteres' \
 DATABASE_URL='postgresql://usuario:senha@localhost:5432/ergon_admin_test' \
-back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_admin_charges.py' -v
+back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_admin_system.py' -v
 
 back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_auth.py' -v
 back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_chatbot.py' -v

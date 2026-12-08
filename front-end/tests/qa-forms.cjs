@@ -32,7 +32,7 @@ const output = path.resolve(__dirname,'../../temp/tenant-verification')
     await expect(page.locator('.user-menu')).toBeVisible()
 
     await nav('Ordens de serviço')
-    await expect(page.getByLabel('Filtrar por funcionário').getByRole('option',{name:'gerente1 (você)',exact:true})).toHaveCount(1)
+    await expect(page.getByLabel('Filtrar por usuário responsável').getByRole('option',{name:'gerente1 (você)',exact:true})).toHaveCount(1)
     await page.getByRole('button',{name:'Gerar OS',exact:true}).click()
     await dialog.getByRole('button',{name:'Solicitar peça aos gerentes',exact:true}).click()
     await sameWidth('Assunto','Peça necessária','Descrição')

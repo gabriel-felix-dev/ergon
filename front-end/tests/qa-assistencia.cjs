@@ -117,8 +117,8 @@ const output = path.resolve(__dirname,'../../temp/tenant-verification/qa-assiste
     await dialog.getByRole('button',{name:'Enviar lembrete',exact:true}).click()
     await expect(dialog.getByRole('alert')).toContainText('As OSs elegíveis mudaram')
     await dialog.getByRole('button',{name:'Cancelar',exact:true}).click()
-    // Os detalhes continuam acessíveis pelo clique na linha.
-    await customer.locator('td').first().click()
+    // O nome do cliente abre os detalhes também pelo teclado.
+    await customer.getByRole('button',{name:'Cliente QA assistência',exact:true}).press('Enter')
     await expect(page.getByRole('dialog')).toHaveAttribute('aria-label','Detalhes de Clientes')
     await close()
     await page.setViewportSize({width:390,height:844})
