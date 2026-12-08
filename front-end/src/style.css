@@ -293,6 +293,7 @@ a {
   color:inherit;
   cursor:pointer
 }
+.user-menu details.compact summary { min-width:140px }
 .user-menu details summary:hover,.user-menu details[open] summary { background:#f5faf9; border-color:#c7dfda }
 .user-menu details summary:focus-visible { outline:2px solid #16a99c; outline-offset:3px }
 
@@ -1326,7 +1327,7 @@ td small {
   .user-menu .user-menu-identity {
     display:none
   }
-  .user-menu details summary {
+  .user-menu details summary,.user-menu details.compact summary {
     min-width:0
   }
   .user-menu .dropdown {

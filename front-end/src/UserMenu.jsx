@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 
-export default function UserMenu({ name, description, children }) {
+export default function UserMenu({ name, description, compact = false, children }) {
   const menu = useRef(null)
 
   useEffect(() => {
@@ -21,7 +21,7 @@ export default function UserMenu({ name, description, children }) {
     }
   }, [])
 
-  return <details ref={menu} onClick={event => {
+  return <details ref={menu} className={compact ? 'compact' : undefined} onClick={event => {
     if (event.target.closest('button')) menu.current?.removeAttribute('open')
   }}>
     <summary aria-label="Abrir menu do usuário"><span className="user-menu-identity"><strong title={name}>{name}</strong><small title={description}>{description}</small></span><span className="avatar" aria-hidden="true">{name?.charAt(0)?.toUpperCase()}</span></summary>
