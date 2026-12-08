@@ -23,6 +23,7 @@ test('CEP inexistente e indisponibilidade permitem orientar preenchimento manual
   await assert.rejects(lookupCep('01001000', {fetcher:async () => ({ok:false})}), /indisponível.*manualmente/)
 })
 
-test('CEP genérico não injeta valores vazios ou inválidos nos campos manuais', async () => {
-  assert.deepEqual(await lookupCep('01001000', {fetcher:async () => ({ok:true,json:async () => ({logradouro:'',bairro:null,localidade:' Natal ',uf:'RN'})})}), {cidade:'Natal',estado:'RN'})
+test('CEP genérico limpa logradouro e bairro para preenchimento manual', async () => {
+  assert.deepEqual(await lookupCep('01001000', {fetcher:async () => ({ok:true,json:async () => ({logradouro:'',bairro:null,localidade:' Natal ',uf:'RN'})})}), {logradouro:'',bairro:'',cidade:'Natal',estado:'RN'})
+  await assert.rejects(lookupCep('01001000', {fetcher:async () => ({ok:true,json:async () => ({})})}), /indisponível.*manualmente/)
 })

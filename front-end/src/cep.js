@@ -7,7 +7,9 @@ export async function lookupCep(value, { signal, fetcher = fetch } = {}) {
   if (!response.ok) throw new Error('Consulta de CEP indisponível. Preencha o endereço manualmente.')
   const data = await response.json()
   if (!data || data.erro) throw new Error('CEP não encontrado. Confira o CEP ou preencha o endereço manualmente.')
-  return Object.fromEntries(Object.entries({
-    logradouro: data.logradouro, bairro: data.bairro, cidade: data.localidade, estado: data.uf,
-  }).filter(([, value]) => typeof value === 'string' && value.trim()).map(([key, value]) => [key, value.trim()]))
+  const text = value => typeof value === 'string' ? value.trim() : ''
+  const cidade = text(data.localidade)
+  const estado = text(data.uf)
+  if (!cidade || !estado) throw new Error('Consulta de CEP indisponível. Preencha o endereço manualmente.')
+  return { logradouro: text(data.logradouro), bairro: text(data.bairro), cidade, estado }
 }
