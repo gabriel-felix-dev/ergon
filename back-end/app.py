@@ -432,6 +432,12 @@ def tenant_payment(order_id):
     return tenant_services.pay(tenant_actor(), order_id, body(), send_message)
 
 
+@app.route('/api/operacao/clientes/<int:client_id>/lembrete', methods=['GET', 'POST'])
+def tenant_payment_reminder(client_id):
+    return tenant_services.payment_reminder(tenant_actor(), client_id,
+                                            body() if request.method == 'POST' else None, send_message)
+
+
 @app.post('/api/operacao/solicitacoes/<int:request_id>/respostas')
 def tenant_reply(request_id):
     return tenant_services.reply(tenant_actor(), request_id, body()), 201

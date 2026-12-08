@@ -583,6 +583,77 @@ class TenantSystemTest(unittest.TestCase):
         self.req('PUT',f'/operacao/pecas/{piece["Id"]}',self.tech,{'Quantidade':2},200)
         self.req('DELETE',f'/operacao/pecas/{piece["Id"]}',self.tech,expected=403)
 
+    def test_client_payment_reminder_is_manager_only_and_tenant_scoped(self):
+        order = self.order()
+        cid = order['IdCliente']
+        endpoint = f'/operacao/clientes/{cid}/lembrete'
+        for method in ('GET', 'POST'):
+            self.req(method, endpoint, expected=401)
+            self.req(method, endpoint, self.tech, {'osIds':[order['Id']]} if method == 'POST' else None, 403)
+            self.req(method, endpoint, self.other, {'osIds':[order['Id']]} if method == 'POST' else None, 404)
+        self.req('POST', '/auth/redefinir/' + self.sent[-1][2], data={'senha':PASSWORD,'confirmacaoSenha':PASSWORD}, expected=200)
+        client = self.login('cliente')
+        self.req('POST', endpoint, client, {'osIds':[order['Id']]}, 403)
+        self.req('GET', endpoint, self.manager, expected=409)
+        listing = self.req('GET', '/operacao/clientes?pagina=1', self.manager, expected=200)[1]
+        self.assertEqual(listing['itens'][0]['OsAguardandoPagamento'], 0)
+        self.assertEqual(self.notifications, [])
+
+    def test_client_payment_reminder_consolidates_only_eligible_orders(self):
+        first = self.order(Status='Concluída')
+        cid = first['IdCliente']
+        shared = {'IdCliente':cid, 'IdDispositivo':first['IdDispositivo']}
+        second = self.order(**shared, Status='Concluída', ValorMaoObra='20.15')
+        excluded = [self.order(**shared, Status=status) for status in ('Em aberto', 'Em andamento', 'Aguardando peças', 'Cancelada')]
+        paid = self.order(**shared, Status='Concluída')
+        self.req('POST', f'/operacao/os/{paid["Id"]}/pagamento', self.manager, {'data':'2026-12-08','forma':'Pix'}, 200)
+        inactive = self.order(**shared, Status='Concluída')
+        self.req('DELETE', f'/operacao/os/{inactive["Id"]}', self.manager, expected=200)
+        self.notifications.clear()
+        endpoint = f'/operacao/clientes/{cid}/lembrete'
+        preview = self.req('GET', endpoint, self.manager, expected=200)[1]
+        self.assertEqual([row['Id'] for row in preview['ordens']], [first['Id'], second['Id']])
+        self.assertEqual(preview['cliente']['Email'], 'cliente@test.local')
+        self.assertEqual(self.notifications, [])
+        listing = self.req('GET', '/operacao/clientes?pagina=1', self.manager, expected=200)[1]
+        self.assertEqual(listing['itens'][0]['OsAguardandoPagamento'], 2)
+        for invalid in ({}, {'osIds':[]}, {'osIds':'1'}, {'osIds':[True]}):
+            self.req('POST', endpoint, self.manager, invalid, 400)
+        for invalid in ([first['Id']], [first['Id'], second['Id'], second['Id']], [first['Id'], paid['Id']]):
+            self.req('POST', endpoint, self.manager, {'osIds':invalid}, 409)
+        self.assertEqual(self.notifications, [])
+        result = self.req('POST', endpoint, self.manager, {'osIds':[second['Id'], first['Id']]}, 200)[1]
+        self.assertEqual(result['quantidade'], 2)
+        self.assertEqual(len(self.notifications), 1)
+        target, subject, message = self.notifications[0]
+        self.assertEqual(target, 'cliente@test.local')
+        self.assertIn('Lembrete', subject)
+        self.assertIn('Total: R$ 120,15', message)
+        for row in (first, second):
+            self.assertIn(f'OS #{row["Id"]}:', message)
+            self.assertEqual(self.req('GET', f'/operacao/os/{row["Id"]}', self.manager, expected=200)[1]['Status'], 'Concluída')
+        for row in [*excluded, paid, inactive]:
+            self.assertNotIn(f'OS #{row["Id"]}:', message)
+        self.assertEqual(len(self.req('GET','/operacao/receitas?mes=12&ano=2026',self.manager,expected=200)[1]), 1)
+
+    def test_client_payment_reminder_rechecks_preview_and_inactive_client(self):
+        order = self.order(Status='Concluída')
+        cid = order['IdCliente']
+        endpoint = f'/operacao/clientes/{cid}/lembrete'
+        self.req('GET', endpoint, self.manager, expected=200)
+        new = self.order(IdCliente=cid, IdDispositivo=order['IdDispositivo'], Status='Concluída')
+        self.req('POST', endpoint, self.manager, {'osIds':[order['Id']]}, 409)
+        self.req('POST', f'/operacao/os/{new["Id"]}/pagamento', self.manager, {'data':'2026-12-08','forma':'Pix'}, 200)
+        self.notifications.clear()
+        self.req('POST', endpoint, self.manager, {'osIds':[order['Id'], new['Id']]}, 409)
+        self.req('POST', endpoint, self.manager, {'osIds':[order['Id']]}, 200)
+        self.req('DELETE', f'/operacao/clientes/{cid}', self.manager, expected=200)
+        self.req('GET', endpoint, self.manager, expected=409)
+        self.req('POST', endpoint, self.manager, {'osIds':[order['Id']]}, 409)
+        self.assertEqual(len(self.notifications), 1)
+        listing = self.req('GET','/operacao/clientes?ativo=inativos',self.manager,expected=200)[1]
+        self.assertEqual(listing[0]['OsAguardandoPagamento'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

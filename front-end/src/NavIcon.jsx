@@ -7,6 +7,7 @@ const paths = {
   close: 'M6 6l12 12M18 6 6 18',
   details: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
   attendance: 'M8 3h8v4H8zM8 5H5v16h14V5h-3M8 12h8M8 16h5',
+  email: 'M3 5h18v14H3zM3 5l9 7 9-7',
   payment: 'M3 5h18v14H3zM3 10h18M7 15h4',
   inicio: 'M3 10 12 3l9 7M5 9v12h5v-7h4v7h5V9',
   assistencias: 'M3 4h18v16H3zM3 9h18M8 9v11',

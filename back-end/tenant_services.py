@@ -189,6 +189,11 @@ def listing(user, resource, filters):
     if resource == 'clientes':
         join = ' JOIN public."ClienteConta" a ON a."Id"=r."IdConta"'
         projection += ', a."Email"'
+        projection += ''', (SELECT COUNT(*) FROM public."OrdemServico" o
+            WHERE r."Ativo" AND o."IdAssistenciaTecnica"=r."IdAssistenciaTecnica"
+                AND o."IdCliente"=r."Id" AND o."Ativo" AND o."Status"='Concluída'
+                AND NOT EXISTS (SELECT 1 FROM public."PagamentoOS" p
+                    WHERE p."IdAssistenciaTecnica"=o."IdAssistenciaTecnica" AND p."IdOrdemServico"=o."Id")) AS "OsAguardandoPagamento"'''
     elif resource == 'solicitacoes':
         join = ''' LEFT JOIN LATERAL (SELECT response."IdAutor" FROM public."RespostaSolicitacao" response
             WHERE response."IdAssistenciaTecnica"=r."IdAssistenciaTecnica" AND response."IdSolicitacao"=r."Id"
@@ -548,6 +553,41 @@ def pay(user, order_id, data, send_message):
             WHERE v."IdAssistenciaTecnica"=%s AND v."Id"=%s''', (user['assistenciaId'], row['IdCliente']))['Email']
         send_message(email, 'Pagamento registrado — Ergon', f'OS #{order_id}: status atualizado para Paga.')
     return {'mensagem': 'Pagamento registrado e receita gerada'}
+
+
+def payment_reminder(user, client_id, data=None, send_message=None):
+    """Um email por cliente, com todas as OSs elegíveis confirmadas na prévia."""
+    manager(user)
+    with transaction(read_only=data is None) as c:
+        if data is not None:
+            lock_tenant(c, user)
+        client = record(c, user, 'clientes', client_id, lock=data is not None)
+        if not client['Ativo']:
+            raise RuleError('Cliente inativo não pode receber lembrete', 409)
+        orders = all_rows(c, '''SELECT o."Id", o."ValorMaoObra", o."ValorPeca", o."DataConclusao"
+            FROM public."OrdemServico" o WHERE o."IdAssistenciaTecnica"=%s AND o."IdCliente"=%s
+                AND o."Ativo" AND o."Status"='Concluída'
+                AND NOT EXISTS (SELECT 1 FROM public."PagamentoOS" p
+                    WHERE p."IdAssistenciaTecnica"=o."IdAssistenciaTecnica" AND p."IdOrdemServico"=o."Id")
+            ORDER BY o."Id"''' + (' FOR UPDATE OF o' if data is not None else ''), (user['assistenciaId'], client_id))
+        if not orders:
+            raise RuleError('Cliente sem OS concluída aguardando pagamento', 409)
+        email = one(c, '''SELECT "Email" FROM public."ClienteConta" WHERE "Id"=%s''', (client['IdConta'],))['Email']
+        if data is None:
+            return {'cliente': {'Nome': client['Nome'], 'Email': email}, 'ordens': orders}
+        ids = data.get('osIds')
+        if not isinstance(ids, list) or not ids:
+            raise RuleError('Confirme as OSs do lembrete')
+        ids = [positive_id(value) for value in ids]
+        if sorted(ids) != [order['Id'] for order in orders]:
+            raise RuleError('As OSs elegíveis mudaram. Reabra o lembrete para conferir antes de enviar.', 409)
+        total = sum((order['ValorMaoObra'] + order['ValorPeca'] for order in orders), Decimal('0'))
+        currency = lambda value: f'R$ {value:,.2f}'.translate(str.maketrans(',.', '.,'))
+        lines = '\n'.join(f'OS #{order["Id"]}: {currency(order["ValorMaoObra"] + order["ValorPeca"])}' for order in orders)
+        send_message(email, 'Lembrete de pagamento — Ergon',
+                     f'Olá, {client["Nome"]}.\nAs ordens de serviço abaixo estão concluídas e aguardando pagamento:\n'
+                     f'{lines}\nTotal: {currency(total)}.\nAcesse a área do cliente ou entre em contato com a assistência para quitar o pagamento.')
+    return {'mensagem': 'Lembrete enviado por email', 'quantidade': len(orders)}
 
 
 def reply(user, request_id, data):
