@@ -68,12 +68,12 @@ const columns = {
   solicitacoes: ['Id','Assunto','Status','IdAutor','IdDestinatario'],
 }
 
-function Choice({ label, value, options, onChange, optional = false, searchable = true }) {
+function Choice({ label, value, options, onChange, optional = false, searchable = true, disabled = false }) {
   const [search, setSearch] = useState('')
   const id = useId()
   return <div className="field"><label htmlFor={id}>{label}</label>
     {searchable && options.length > 5 && <input aria-label={`Pesquisar ${label.toLowerCase()}`} placeholder="Pesquisar pelo nome…" value={search} onChange={e => setSearch(e.target.value)} />}
-    <select id={id} aria-label={label} value={value ?? ''} onChange={e => onChange(e.target.value)} required={!optional}>
+    <select id={id} aria-label={label} value={value ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)} required={!optional}>
       <option value="">{optional ? 'Nenhum / gerentes' : 'Selecione'}</option>
       {options.filter(o => String(o.value) === String(value) || o.label.toLowerCase().includes(search.toLowerCase())).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select></div>
@@ -332,7 +332,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
     if (key === 'IdDestinatario' && !manager) return null
     const optional = ['Descricao','DescricaoPeca','IdFornecedor','IdDestinatario','Complemento'].includes(key) || key === 'Cpf' && form.Tipo !== 'Gerente' || view === 'os' && ['ValorMaoObra','ValorPeca'].includes(key)
     if (key.startsWith('Id') || key === 'Status' || key === 'Tipo' && view === 'usuarios') return <div key={key}>
-      <Choice label={fieldLabels[key]} value={form[key]} options={choiceOptions(key)} searchable={!['Status','Tipo'].includes(key)} optional={optional} onChange={v => { change(key,v); if (key === 'IdCliente') change('IdDispositivo','') }} />
+      <Choice label={fieldLabels[key]} value={form[key]} options={choiceOptions(key)} searchable={!['Status','Tipo'].includes(key)} disabled={key === 'Status' && paidOrder} optional={optional} onChange={v => { change(key,v); if (key === 'IdCliente') change('IdDispositivo','') }} />
       {key === 'IdFornecedor' && <button type="button" className="text-button" onClick={() => openAux('fornecedores')}>Cadastrar fornecedor</button>}
     </div>
     return <Field key={key} name={key} value={form[key]} optional={optional} disabled={view === 'os' && key === 'ValorPeca' && !form.Pecas?.some(p => p.IdPeca)} onChange={v => change(key,v)} />
@@ -356,12 +356,13 @@ export default function TenantApp({ session, onLogout, onSession }) {
     <section className="order-form-section">
       {renderField('Pecas')}
       <div className="form-grid">{['ValorPeca','ValorMaoObra'].map(renderField)}</div>
+      {paidOrder && <><div className="form-grid"><label className="field"><span>Valor pago (R$)</span><input aria-label="Valor pago (R$)" type="number" step="0.01" readOnly value={selected.Pagamento?.Valor ?? ''} /></label><label className="field"><span>Total atual (R$)</span><input aria-label="Total atual (R$)" type="number" step="0.01" readOnly value={(currentOrderCents/100).toFixed(2)} /></label></div><p className={`helper ${paidAmountsMatch ? '':'paid-order-mismatch'}`} role="status">{paidAmountsMatch ? 'O total confere com o valor já pago.':`O total de peças e mão de obra deve ser igual ao valor já pago: ${money(selected.Pagamento?.Valor)}.`}</p></>}
       {selected?.Pecas?.some(piece => piece.ValorUnitario === null) && <p className="helper">Os preços unitários antigos não foram registrados. O total anterior de {money(selected.ValorPeca)} será mantido. Ao alterar peças ou quantidades, os preços pendentes serão preenchidos pelo cadastro das peças.</p>}
       {selected && !selected.Pecas?.length && Number(selected.ValorPeca) > 0 && <p className="helper">Total anterior: {money(selected.ValorPeca)}. Ao adicionar peças, inclua todos os itens cobrados: o total será substituído pela soma dos seus preços e quantidades.</p>}
     </section>
     <section className="order-form-section">
       <h3>Prazos</h3>
-      <div className={`form-grid ${selected ? 'order-dates':''}`}>{['DataRecebimento','DataPrevista'].map(renderField)}{selected && <label className="field"><span>Conclusão</span><input type="text" readOnly value={dateLabel(selected.DataConclusao)} /></label>}</div>
+      <div className={`form-grid ${selected ? 'order-dates':''}`}>{['DataRecebimento','DataPrevista'].map(renderField)}{selected && (paidOrder && manager ? <Field name="DataConclusao" label="Conclusão" value={form.DataConclusao} optional onChange={value => change('DataConclusao',value)} /> : <label className="field"><span>Conclusão</span><input type="text" readOnly value={dateLabel(selected.DataConclusao)} /></label>)}</div>
     </section>
   </div>
   const openNew = () => {
@@ -379,6 +380,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
   }
   const save = async event => {
     event.preventDefault()
+    if (paidOrder && !paidAmountsMatch) { setError('Ajuste os valores da OS para que o total seja igual ao valor já pago.'); return }
     const ticket = modalState.ticket()
     const payload = { ...form }
     if (view === 'os') {
@@ -515,7 +517,10 @@ export default function TenantApp({ session, onLogout, onSession }) {
     const source = { IdCliente:'clientes', IdResponsavel:'usuarios', IdDestinatario:'usuarios', IdAutor:'usuarios' }[key]
     return source ? options[source]?.find(o => o.Id === value)?.Nome || (value ? `#${value}` : 'Gerentes') : key.startsWith('Valor') ? (value == null ? 'Não informado':money(value)) : String(value ?? '—')
   }
-  const editable = selected?.Ativo !== false && !(view === 'os' && (client || selected?.Status === 'Paga')) && !(view === 'solicitacoes' && selected && !manager && selected.IdAutor !== user.id) && !(view === 'receitas' && selected?.IdOrdemServico)
+  const paidOrder = view === 'os' && selected?.Status === 'Paga'
+  const currentOrderCents = Math.round(Number(piecesValue(form,selected) || 0)*100) + Math.round(Number(form.ValorMaoObra || 0)*100)
+  const paidAmountsMatch = !paidOrder || Boolean(selected.Pagamento && currentOrderCents === Math.round(Number(selected.Pagamento.Valor)*100))
+  const editable = selected?.Ativo !== false && !(view === 'os' && (client || paidOrder && !manager)) && !(view === 'solicitacoes' && selected && !manager && selected.IdAutor !== user.id) && !(view === 'receitas' && selected?.IdOrdemServico)
   const canChangeRequestStatus = selected?.Ativo && (manager || selected?.IdAutor === user.id)
   const statusTotal = Object.values(summary?.porStatus || {}).reduce((total,value) => total + Number(value),0)
   const canReply = selected?.Ativo && !['Concluída','Cancelada'].includes(selected.Status)
@@ -576,7 +581,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
       title={modal === 'reminder' ? `Lembrete · ${selected.cliente.Nome}`:modal === 'subscription-pay' ? 'Pagamento da mensalidade':modal === 'replies' ? `Respostas · ${selected.Assunto}`:modal === 'attendance' ? `Atendimento da OS #${selected.Id}`:modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} · ${labels[view]}`:modal === 'pay' ? `Pagamento da OS #${selected.Id}`:modal === 'invite' ? 'Convidar usuário':modal === 'delete-profile' ? 'Desativar perfil':'Desativar registro'}
       onClose={() => closeModal()} onOutside={suspendModal} onSubmit={({edit:save,invite,pay,reminder:sendReminder,'subscription-pay':paySubscription,replies:canReply ? event => { event.preventDefault(); doReply() }:undefined})[modal]}
       actions={<>
-        {modal === 'edit' && <>{selected && editable && !(view === 'pecas' && !manager) && <button type="button" className="button danger-ghost" onClick={confirmDelete}>Desativar</button>}<button type="button" className="button secondary" onClick={() => closeModal()}>{editable ? 'Cancelar':'Fechar'}</button>{editable && <button className="button primary" disabled={busy}>{selected ? 'Salvar alterações':view === 'os' ? 'Gerar OS':'Cadastrar'}</button>}</>}
+        {modal === 'edit' && <>{selected && editable && !(view === 'pecas' && !manager) && <button type="button" className="button danger-ghost" onClick={confirmDelete}>Desativar</button>}<button type="button" className="button secondary" onClick={() => closeModal()}>{editable ? 'Cancelar':'Fechar'}</button>{editable && <button className="button primary" disabled={busy || paidOrder && !paidAmountsMatch}>{selected ? 'Salvar alterações':view === 'os' ? 'Gerar OS':'Cadastrar'}</button>}</>}
         {modal === 'replies' && <div className="request-composer">{canReply && <label className="field"><span>Sua resposta</span><textarea aria-label="Sua resposta" value={reply} onChange={event => setReply(event.target.value)} maxLength={4000} required disabled={busy} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (canReply && !busy && reply.trim()) doReply() } }} placeholder="Escreva uma resposta… (Enter envia; Shift+Enter quebra a linha)" /></label>}<div className="request-compose-actions"><button type="button" className="button secondary" onClick={() => closeModal()}>Fechar</button>{canReply && <button className="button primary" disabled={busy || !reply.trim()}>Responder</button>}</div></div>}
         {modal === 'reminder' && <><button type="button" className="button secondary" onClick={() => closeModal()}>Cancelar</button><button className="button primary" disabled={busy}>Enviar lembrete</button></>}
         {modal === 'subscription-pay' && <><button type="button" className="button secondary" onClick={() => closeModal()}>Cancelar</button><button className="button primary" disabled={busy}>Registrar pagamento</button></>}

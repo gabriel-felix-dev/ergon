@@ -316,7 +316,9 @@ def values(c, user, resource, data, old=None):
         if out['Status'] not in OS_STATUS or (out['Status'] == 'Paga' and (not old or old['Status'] != 'Paga')):
             raise RuleError('Use a opção de pagamento para marcar a OS como paga')
         if old and old['Status'] == 'Paga':
-            raise RuleError('OS paga não pode ser alterada', 409)
+            manager(user)
+            if out['Status'] != 'Paga':
+                raise RuleError('O status de uma OS paga deve permanecer Paga', 409)
         reference(c, user, 'ClienteAssistencia', out['IdCliente'])
         reference(c, user, 'Dispositivo', out['IdDispositivo'])
         if not one(c, '''SELECT "Id" FROM public."Dispositivo" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s AND "IdCliente"=%s''', (user['assistenciaId'], out['IdDispositivo'], out['IdCliente'])):
@@ -326,8 +328,15 @@ def values(c, user, resource, data, old=None):
             raise RuleError('Técnicos só podem assumir suas próprias OSs', 403)
         if out['DataPrevista'] < out['DataRecebimento']:
             raise RuleError('Previsão deve ser posterior ou igual ao recebimento')
-        out['DataConclusao'] = (old.get('DataConclusao') if old and old['Status'] == 'Concluída'
-                               else datetime.now(ZoneInfo('America/Sao_Paulo')).date()) if out['Status'] == 'Concluída' else None
+        if old and old['Status'] == 'Paga':
+            out['DataConclusao'] = old.get('DataConclusao')
+            if 'DataConclusao' in data:
+                out['DataConclusao'] = validate_date(data['DataConclusao']) if data['DataConclusao'] else None
+                if out['DataConclusao'] and out['DataConclusao'] < out['DataRecebimento']:
+                    raise RuleError('Conclusão deve ser posterior ou igual ao recebimento')
+        else:
+            out['DataConclusao'] = (old.get('DataConclusao') if old and old['Status'] == 'Concluída'
+                                   else datetime.now(ZoneInfo('America/Sao_Paulo')).date()) if out['Status'] == 'Concluída' else None
     return out
 
 
@@ -417,6 +426,17 @@ def save(user, resource, data, record_id=None, send_link=None, send_message=None
         old = record(c, user, resource, record_id, lock=True) if record_id else None
         if old and not old['Ativo']:
             raise RuleError('Registro inativo não pode ser alterado', 409)
+        payment = None
+        if resource == 'os' and old and old['Status'] == 'Paga':
+            manager(user)
+            payment = one(c, '''SELECT * FROM public."PagamentoOS"
+                WHERE "IdAssistenciaTecnica"=%s AND "IdOrdemServico"=%s FOR UPDATE''', (user['assistenciaId'],record_id))
+            if not payment:
+                raise RuleError('Pagamento registrado não encontrado para conferir o valor da OS',409)
+            if 'Pagamento' in data:
+                sent = data['Pagamento']
+                if not isinstance(sent,dict) or ('Valor' in sent and amount(sent['Valor']) != payment['Valor']):
+                    raise RuleError('O valor pago não pode ser alterado',409)
         if resource == 'usuarios' and not old:
             raise RuleError('Use um convite para cadastrar funcionários')
         if resource == 'pecas' and not old:
@@ -456,6 +476,8 @@ def save(user, resource, data, record_id=None, send_link=None, send_message=None
                 data['ValorPeca'] = amount(sum((pieces[piece_id] * price for piece_id, price in prices.items()), Decimal('0')))
         out = values(c, user, resource, data, old)
         if resource == 'os':
+            if payment and out['ValorMaoObra'] + out['ValorPeca'] != payment['Valor']:
+                raise RuleError(f'O total de peças e mão de obra deve ser igual ao valor já pago (R$ {payment["Valor"]:.2f})',409)
             historical_value = old and not previous and out['ValorPeca'] == old['ValorPeca']
             if not pieces and out['ValorPeca'] > 0 and not historical_value:
                 raise RuleError('Selecione uma peça antes de informar o valor das peças')

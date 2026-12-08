@@ -129,6 +129,81 @@ class TenantSystemTest(unittest.TestCase):
         self.req('DELETE',f'/operacao/receitas/{revenues[0]["Id"]}',self.manager,expected=409)
         self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'ValorMaoObra':'0'},409)
 
+    def test_paid_order_manager_can_edit_information_without_changing_payment(self):
+        order = self.order()
+        path = f'/operacao/os/{order["Id"]}'
+        self.req('PUT',path,self.manager,{'Status':'Concluída'},200)
+        self.req('POST',path+'/pagamento',self.manager,{'data':'2026-12-08','forma':'Pix'},200)
+        before = self.req('GET',path,self.manager,expected=200)[1]
+        self.req('PUT',path,self.tech,{'Diagnostico':'Alteração de técnico'},403)
+        self.req('PUT',path,self.other,{'Diagnostico':'Outra assistência'},404)
+        for status in ('Em aberto','Concluída','Cancelada'):
+            self.req('PUT',path,self.manager,{'Status':status},409)
+        self.req('PUT',path,self.manager,{'Pagamento':{'Valor':'101.00'}},409)
+        edited = self.req('PUT',path,self.manager,{'Diagnostico':'Diagnóstico corrigido','IdResponsavel':4,'DataPrevista':'2026-12-15'},200)[1]
+        self.assertEqual(edited['Diagnostico'],'Diagnóstico corrigido')
+        self.assertEqual(edited['IdResponsavel'],4)
+        self.assertEqual(edited['DataConclusao'],before['DataConclusao'])
+        client = self.req('POST','/operacao/clientes',self.manager,{'nome':'Cliente corrigido','email':'corrigido@test.local','confirmacaoEmail':'corrigido@test.local','celular':'11999999999'},201)[1]
+        device = self.req('POST','/operacao/dispositivos',self.manager,{'IdCliente':client['Id'],'Marca':'Outra marca','Modelo':'Outro modelo','Tipo':'Notebook'},201)[1]
+        self.req('PUT',path,self.manager,{'IdCliente':client['Id'],'IdDispositivo':device['Id'],'DataConclusao':'2026-12-07'},200)
+        after = self.req('GET',path,self.manager,expected=200)[1]
+        self.assertEqual(after['Status'],'Paga')
+        self.assertEqual(after['IdCliente'],client['Id'])
+        self.assertEqual(after['DataConclusao'],'2026-12-07')
+        self.assertEqual(after['Pagamento'],before['Pagamento'])
+        self.assertEqual(len(self.notifications),2)  # Conclusão e pagamento, sem novo aviso de status.
+
+    def test_paid_order_values_must_balance_and_stock_changes_are_atomic(self):
+        def piece(name,price):
+            return self.req('POST','/operacao/pecas',self.manager,{'Nome':name,'Marca':'X','Modelo':'Y','Quantidade':10,'ValorUnitario':price},201)[1]['Id']
+        a,b = piece('Tela paga','20'),piece('Cabo pago','10')
+        order = self.order(Pecas=[{'IdPeca':a,'Quantidade':2}],ValorMaoObra='60')
+        path = f'/operacao/os/{order["Id"]}'
+        self.req('PUT',path,self.manager,{'Status':'Concluída'},200)
+        self.req('POST',path+'/pagamento',self.manager,{'data':'2026-12-08','forma':'Pix'},200)
+        payment = self.req('GET',path,self.manager,expected=200)[1]['Pagamento']
+        receipts = self.req('GET','/operacao/receitas?mes=12&ano=2026',self.manager,expected=200)[1]
+        self.req('PUT',path,self.manager,{'Pecas':[{'IdPeca':a,'Quantidade':3}],'ValorMaoObra':'40'},200)
+        self.assertEqual(self.req('GET',f'/operacao/pecas/{a}',self.manager,expected=200)[1]['Quantidade'],7)
+        self.req('PUT',path,self.manager,{'Pecas':[{'IdPeca':b,'Quantidade':4}],'ValorMaoObra':'60'},200)
+        for quantity in (3,5):
+            self.req('PUT',path,self.manager,{'Pecas':[{'IdPeca':b,'Quantidade':quantity,'ValorUnitario':'0.01'}],'ValorPeca':'40','ValorMaoObra':'60'},409)
+            self.assertEqual(self.req('GET',f'/operacao/pecas/{a}',self.manager,expected=200)[1]['Quantidade'],10)
+            self.assertEqual(self.req('GET',f'/operacao/pecas/{b}',self.manager,expected=200)[1]['Quantidade'],6)
+        after = self.req('GET',path,self.manager,expected=200)[1]
+        self.assertEqual(after['ValorPeca'],'40.00')
+        self.assertEqual(after['ValorMaoObra'],'60.00')
+        self.assertEqual(after['Pagamento'],payment)
+        self.assertEqual(self.req('GET','/operacao/receitas?mes=12&ano=2026',self.manager,expected=200)[1],receipts)
+        self.req('POST',path+'/pagamento',self.manager,{'data':'2026-12-08','forma':'Pix'},409)
+
+    def test_paid_order_uses_exact_cents_and_requires_registered_payment(self):
+        piece = self.req('POST','/operacao/pecas',self.manager,{'Nome':'Centavos','Marca':'X','Modelo':'Y','Quantidade':10,'ValorUnitario':'0.10'},201)[1]['Id']
+        order = self.order(Pecas=[{'IdPeca':piece,'Quantidade':3}],ValorMaoObra='0.70')
+        path = f'/operacao/os/{order["Id"]}'
+        self.req('PUT',path,self.manager,{'Status':'Concluída'},200)
+        self.req('POST',path+'/pagamento',self.manager,{'data':'2026-12-08','forma':'Pix'},200)
+        edited = self.req('PUT',path,self.manager,{'Pecas':[{'IdPeca':piece,'Quantidade':7}],'ValorMaoObra':'0.30'},200)[1]
+        self.assertEqual(edited['ValorPeca'],'0.70')
+        self.req('PUT',path,self.manager,{'Pecas':[{'IdPeca':piece,'Quantidade':8}],'ValorMaoObra':'0.30'},409)
+        with transaction() as c:
+            execute(c, '''DELETE FROM public."PagamentoOS" WHERE "IdOrdemServico"=%s''',(order['Id'],))
+        self.req('PUT',path,self.manager,{'Diagnostico':'Sem pagamento para conferir'},409)
+
+    def test_paid_order_legacy_unknown_piece_price_can_keep_historical_total(self):
+        piece = self.req('POST','/operacao/pecas',self.manager,{'Nome':'Histórica','Marca':'X','Modelo':'Y','Quantidade':10,'ValorUnitario':'20'},201)[1]['Id']
+        order = self.order(Pecas=[{'IdPeca':piece,'Quantidade':2}],ValorMaoObra='60')
+        path = f'/operacao/os/{order["Id"]}'
+        self.req('PUT',path,self.manager,{'Status':'Concluída'},200)
+        self.req('POST',path+'/pagamento',self.manager,{'data':'2026-12-08','forma':'Pix'},200)
+        with transaction() as c:
+            execute(c, '''UPDATE public."OrdemServicoPeca" SET "ValorUnitario"=NULL WHERE "IdOrdemServico"=%s''',(order['Id'],))
+        edited = self.req('PUT',path,self.manager,{'Diagnostico':'Histórico corrigido'},200)[1]
+        self.assertEqual(edited['ValorPeca'],'40.00')
+        self.assertIsNone(edited['Pecas'][0]['ValorUnitario'])
+        self.assertEqual(self.req('GET',path,self.manager,expected=200)[1]['Pagamento']['Valor'],'100.00')
+
     def test_basic_plan_and_role_permissions(self):
         for resource in ('receitas','despesas','fornecedores','dashboard'):
             self.req('GET',f'/operacao/{resource}',self.other,expected=403)

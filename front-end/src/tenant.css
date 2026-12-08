@@ -16,6 +16,7 @@
 .order-form .form-grid { align-items:start; gap:16px 14px }
 .order-form .order-dates { grid-template-columns:repeat(3,minmax(0,1fr)) }
 .order-form input[readonly] { background:#f5f8fa; color:#6e7d8e }
+.order-form .paid-order-mismatch { color:#b33d36 }
 .order-piece-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
 .order-pieces { display:flex; flex-direction:column; gap:16px }
 .order-pieces { grid-column:1 / -1; min-width:0 }

@@ -1,0 +1,102 @@
+// Usa somente serve_local_ui.py com o banco LOCAL descartável.
+const {chromium,expect}=require(process.env.PLAYWRIGHT_MODULE || 'playwright/test')
+const fs=require('node:fs'),path=require('node:path')
+const base=process.env.ERGON_TEST_URL || 'http://127.0.0.1:5176'
+if(!['localhost','127.0.0.1'].includes(new URL(base).hostname))throw Error('Use somente o servidor LOCAL de testes')
+const output=path.resolve(__dirname,'../../temp/tenant-verification')
+;(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH}:{})})
+ const page=await browser.newPage({viewport:{width:1440,height:1000},locale:'pt-BR'})
+ const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ const login=async email=>{
+  await page.goto(base)
+  await page.getByLabel('Tipo de acesso').selectOption('assistencia')
+  await page.getByLabel('Email',{exact:true}).fill(email)
+  await page.getByLabel('Senha',{exact:true}).fill('Teste1!a')
+  await page.getByRole('button',{name:'Entrar no sistema'}).click()
+  await expect(page.locator('.user-menu')).toBeVisible()
+ }
+ const logout=async()=>{
+  await page.getByLabel('Abrir menu do usuário').click()
+  await page.getByRole('button',{name:'Sair',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Acesse sua conta'})).toBeVisible()
+ }
+ const nav=async()=>{
+  await page.getByRole('navigation').getByRole('button',{name:'Ordens de serviço',exact:true}).click()
+  await expect(page.locator('main')).toHaveAttribute('aria-busy','false')
+ }
+ const dialog=page.getByRole('dialog')
+ try{
+  fs.mkdirSync(output,{recursive:true})
+  if(!process.argv.includes('--client-only')){
+  const auth=await (await page.request.post(base+'/api/auth/login',{data:{area:'assistencia',email:'gerente1@test.local',senha:'Teste1!a'}})).json()
+  const api=async(method,url,data)=>{
+   const response=await page.request.fetch(base+'/api/operacao'+url,{method,headers:{Authorization:'Bearer '+auth.token},...(data ? {data}:{})})
+   expect(response.ok(),await response.text()).toBe(true);return response.json()
+  }
+  const part=async(name,price)=>(await api('POST','/pecas',{Nome:name,Marca:'X',Modelo:'Y',Quantidade:10,ValorUnitario:price})).Id
+  const a=await part('Tela QA paga','20'),b=await part('Cabo QA pago','10')
+  const order=await api('POST','/os',{cliente:{nome:'Cliente OS paga',email:'paid@test.local',confirmacaoEmail:'paid@test.local',celular:'11999999999'},dispositivo:{marca:'Marca',modelo:'Modelo',tipo:'Notebook'},IdResponsavel:3,Diagnostico:'Original',Pecas:[{IdPeca:a,Quantidade:2}],ValorMaoObra:'60',ValorPeca:'0',DataRecebimento:'2026-12-01',DataPrevista:'2026-12-09'})
+  const url='/os/'+order.Id
+  await api('PUT',url,{Status:'Concluída'})
+  await api('POST',url+'/pagamento',{data:'2026-12-08',forma:'Pix'})
+  const original=await api('GET',url)
+  await login('gerente1@test.local');await nav()
+  await page.getByRole('button',{name:'Ver detalhes',exact:true}).first().click()
+  await expect(dialog.getByLabel('Diagnóstico',{exact:true})).toBeEnabled()
+  await expect(dialog.getByLabel('Status',{exact:true})).toBeDisabled()
+  await expect(dialog.getByLabel('Status',{exact:true})).toHaveValue('Paga')
+  await expect(dialog.getByLabel('Valor pago (R$)',{exact:true})).toHaveAttribute('readonly','')
+  await expect(dialog.getByLabel('Valor pago (R$)',{exact:true})).toHaveValue('100.00')
+  await dialog.getByLabel('Diagnóstico',{exact:true}).fill('Diagnóstico corrigido após pagamento')
+  await dialog.getByLabel('Quantidade da peça 1').fill('3')
+  await expect(dialog.getByLabel('Total atual (R$)')).toHaveValue('120.00')
+  await expect(dialog.getByRole('button',{name:'Salvar alterações',exact:true})).toBeDisabled()
+  await expect(dialog.getByRole('status')).toContainText('igual ao valor já pago')
+  await dialog.getByLabel('Mão de obra (R$)').fill('40')
+  await expect(dialog.getByLabel('Total atual (R$)')).toHaveValue('100.00')
+  await expect(dialog.getByRole('button',{name:'Salvar alterações',exact:true})).toBeEnabled()
+  await dialog.getByLabel('Conclusão',{exact:true}).fill('2026-12-07')
+  await page.screenshot({path:path.join(output,'31-os-paga-edicao-desktop.png'),fullPage:true})
+  await dialog.getByRole('button',{name:'Salvar alterações',exact:true}).click()
+  await expect(dialog).not.toBeVisible()
+  let saved=await api('GET',url)
+  expect(saved.Status).toBe('Paga');expect(saved.Pagamento).toEqual(original.Pagamento)
+  expect(saved.Diagnostico).toBe('Diagnóstico corrigido após pagamento')
+  expect(saved.ValorMaoObra).toBe('40.00');expect(saved.ValorPeca).toBe('60.00')
+  expect(saved.DataConclusao).toBe('2026-12-07')
+  await page.getByRole('button',{name:'Ver detalhes',exact:true}).first().click()
+  await dialog.getByLabel('Peça 1',{exact:true}).selectOption(String(b))
+  await dialog.getByLabel('Mão de obra (R$)').fill('70')
+  await page.setViewportSize({width:390,height:844})
+  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+  await page.screenshot({path:path.join(output,'32-os-paga-edicao-celular.png'),fullPage:true})
+  await dialog.getByRole('button',{name:'Salvar alterações',exact:true}).click()
+  await expect(dialog).not.toBeVisible()
+  saved=await api('GET',url)
+  expect(saved.Pagamento).toEqual(original.Pagamento)
+  expect(saved.ValorPeca).toBe('30.00');expect(saved.ValorMaoObra).toBe('70.00')
+  expect((await api('GET','/pecas/'+a)).Quantidade).toBe(10)
+  expect((await api('GET','/pecas/'+b)).Quantidade).toBe(7)
+  expect((await api('GET','/receitas?mes=12&ano=2026')).map(r=>r.Valor)).toEqual(['100.00'])
+  await logout();await page.setViewportSize({width:1440,height:1000})
+  await login('tecnico1@test.local');await nav()
+  await page.getByRole('button',{name:'Ver detalhes',exact:true}).first().click()
+  await expect(dialog.getByLabel('Diagnóstico',{exact:true})).toBeDisabled()
+  await expect(dialog.getByRole('button',{name:'Salvar alterações',exact:true})).toHaveCount(0)
+  await dialog.getByRole('button',{name:'Fechar',exact:true}).first().click()
+  await logout()
+  }
+  const emails=await (await page.request.get('http://127.0.0.1:5011/_test/emails')).json()
+  const firstPassword=emails.find(e=>e[0]==='paid@test.local')[2]
+  const activated=await page.request.post(base+'/api/auth/redefinir/'+encodeURIComponent(firstPassword),{data:{senha:'Teste1!a',confirmacaoSenha:'Teste1!a'}})
+  expect(activated.ok()).toBe(true)
+  await login('paid@test.local');await nav()
+  await page.getByRole('button',{name:'Ver detalhes',exact:true}).first().click()
+  await expect(dialog.getByLabel('Diagnóstico',{exact:true})).toBeDisabled()
+  await expect(dialog.getByRole('button',{name:'Salvar alterações',exact:true})).toHaveCount(0)
+  expect(errors).toEqual([])
+  console.log(process.argv.includes('--client-only') ? 'OS paga: cliente permanece sem edição: OK':'OS paga: gerente edita, status/valor recebido protegidos, equilíbrio exato, estoque e receita preservados, técnico/cliente sem edição: OK')
+ }catch(error){await page.screenshot({path:path.join(output,'paid-order-failure.png'),fullPage:true});throw error}
+ finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1})
