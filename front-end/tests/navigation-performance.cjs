@@ -38,7 +38,7 @@ if (!['localhost','127.0.0.1'].includes(new URL(base).hostname)) throw Error('Us
     await expect(page.locator('tbody tr')).toHaveCount(7)
     await page.getByLabel('Pesquisar registros').fill('Navegação 055')
     await expect(page.locator('tbody tr')).toHaveCount(1)
-    await expect(page.getByRole('cell',{name:'Navegação 055',exact:true})).toBeVisible()
+    await expect(page.getByText('Navegação 055',{exact:true})).toBeVisible()
     await expect(page.getByText('Página 1 de 1',{exact:true})).toBeVisible()
     await page.getByLabel('Pesquisar registros').fill('')
     await expect(page.locator('tbody tr')).toHaveCount(50)

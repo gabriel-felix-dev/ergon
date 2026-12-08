@@ -33,6 +33,9 @@
 .financial-form { display:flex; flex-direction:column; gap:20px }
 .financial-form .field { margin:0 }
 .financial-form .form-grid { gap:16px 14px; align-items:start }
+.tenant-modal .device-form { gap:20px 14px; align-items:start }
+.device-form .field { margin:0 }
+.device-form .field > label,.device-form .field > span { line-height:20px; margin-bottom:8px }
 .period-navigation { display:flex; justify-content:center; align-items:flex-end; gap:10px; margin:0 auto 28px }
 .period-navigation .period-field { margin:0; min-width:0; width:220px }
 .period-navigation .period-field > span { text-align:center }
@@ -58,6 +61,30 @@
 .home-request-counts dt::after { content:':' }
 .home-request-counts dd { font-weight:700; margin:0 }
 .home-panel > button { align-self:center }
+.home-request-panel .home-panel-content { justify-content:flex-start; gap:18px }
+.home-request-panel .home-request-counts { flex-direction:row; flex-wrap:wrap; justify-content:center; gap:12px 24px; font-size:1rem }
+.home-request-panel h3 { display:flex; align-items:center; gap:8px; margin:0 0 8px; font-size:.9rem }
+.home-request-attention { border:1px solid #e7edf1; background:#f5f8fa; border-radius:10px; padding:14px }
+.home-request-attention.pending { border-color:#eee1bb; background:#fffbf0 }
+.home-request-attention p,.home-request-recent > p { color:#6e7d8e; font-size:.85rem; margin:0 }
+.home-request-link { display:flex; flex-direction:column; gap:6px; width:100%; min-width:0; border:0; background:transparent; padding:0; text-align:left; color:inherit; border-radius:5px; overflow-wrap:anywhere }
+.home-request-link:hover strong { color:#008f86 }
+.home-request-link:focus-visible { outline:2px solid #16a99c; outline-offset:4px }
+.home-request-link strong { font-size:.9rem }
+.home-request-link > span:not(.home-request-title) { color:#6e7d8e; font-size:.78rem }
+.home-request-title { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; width:100% }
+.home-request-title strong { min-width:0 }
+.home-request-title .badge { flex-shrink:0 }
+.home-request-awaiting { color:#8a6924; font-size:.75rem }
+.home-request-recent ul { list-style:none; padding:0; margin:0 }
+.home-request-recent li { padding:12px 0; border-bottom:1px solid #e7edf1 }
+.home-request-recent li:last-child { border-bottom:0; padding-bottom:0 }
+.home-request-actions { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px }
+.request-row-new td { background:#eefaf7 }
+.request-row-updated td { background:#fffbf0 }
+.request-row-new td:first-child { box-shadow:inset 3px 0 #16a99c }
+.request-row-updated td:first-child { box-shadow:inset 3px 0 #c59b38 }
+.request-list-subject { display:flex; gap:10px; align-items:center }
 .request-meta { align-items:start; gap:16px 14px }
 .request-meta.single { grid-template-columns:1fr }
 .request-replies-modal { height:min(760px,calc(100dvh - 2 * var(--modal-gutter,24px))) }

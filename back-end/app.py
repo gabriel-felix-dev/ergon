@@ -399,6 +399,16 @@ def tenant_report(resource):
     return jsonify(tenant_services.listing(user, resource, request.args))
 
 
+@app.get('/api/operacao/mensalidades')
+def tenant_subscription_charges():
+    return jsonify(tenant_services.subscription_charges(tenant_actor()))
+
+
+@app.put('/api/operacao/mensalidades/<int:charge_id>/pagamento')
+def tenant_subscription_payment(charge_id):
+    return tenant_services.pay_subscription(tenant_actor(),charge_id,body())
+
+
 @app.route('/api/operacao/<resource>', methods=['GET', 'POST'])
 def tenant_collection(resource):
     user = tenant_actor()

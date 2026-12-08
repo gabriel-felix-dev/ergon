@@ -1,6 +1,6 @@
 """Integração real com PostgreSQL descartável: isolamento, perfis e regras da operação."""
 import os
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -211,6 +211,66 @@ class TenantSystemTest(unittest.TestCase):
         self.req('POST',f'/operacao/solicitacoes/{done["Id"]}/respostas',self.tech,{'mensagem':'Nova'},409)
         detail = self.req('GET',f'/operacao/solicitacoes/{done["Id"]}',self.tech,expected=200)[1]
         self.assertEqual(detail['Respostas'][0]['Mensagem'],'Resolvido')
+
+    def test_home_requests_are_scoped_and_follow_the_turn_to_reply(self):
+        empty = self.req('GET','/operacao/resumo',self.manager,expected=200)[1]
+        self.assertEqual(empty['solicitacoesRecentes'],[])
+        self.assertIsNone(empty['proximaResposta'])
+        old = self.req('POST','/operacao/solicitacoes',self.tech,{'Assunto':'Antiga','Descricao':'Peça'},201)[1]
+        with transaction() as c:
+            execute(c, '''UPDATE public."Solicitacao" SET "CriadoEm"=NOW()-INTERVAL '2 days' WHERE "Id"=%s''',(old['Id'],))
+        outgoing = self.req('POST','/operacao/solicitacoes',self.manager,{'Assunto':'Para o técnico','Descricao':'Teste','IdDestinatario':3},201)[1]
+        private = self.req('POST','/operacao/solicitacoes',self.manager,{'Assunto':'Outro técnico','Descricao':'Teste','IdDestinatario':4},201)[1]
+        self.req('POST','/operacao/solicitacoes',self.other,{'Assunto':'Outra assistência','Descricao':'Segredo'},201)
+        report = self.req('GET','/operacao/resumo',self.manager,expected=200)[1]
+        self.assertEqual(report['aguardandoResposta'],1)
+        self.assertEqual(report['proximaResposta']['Id'],old['Id'])
+        self.assertEqual([r['Id'] for r in report['solicitacoesRecentes']],[private['Id'],outgoing['Id'],old['Id']])
+        technical = self.req('GET','/operacao/resumo',self.tech,expected=200)[1]
+        self.assertEqual({r['Id'] for r in technical['solicitacoesRecentes']},{old['Id'],outgoing['Id']})
+        self.assertEqual(technical['aguardandoResposta'],1)
+        listed = self.req('GET','/operacao/solicitacoes',self.manager,expected=200)[1]
+        self.assertTrue(next(r for r in listed if r['Id']==old['Id'])['Nova'])
+        self.req('POST',f'/operacao/solicitacoes/{old["Id"]}/respostas',self.manager,{'mensagem':'Qual modelo?'},201)
+        report = self.req('GET','/operacao/resumo',self.manager,expected=200)[1]
+        self.assertEqual(report['aguardandoResposta'],0)
+        self.assertIsNone(report['proximaResposta'])
+        self.req('POST',f'/operacao/solicitacoes/{old["Id"]}/respostas',self.tech,{'mensagem':'Modelo A'},201)
+        report = self.req('GET','/operacao/resumo',self.manager,expected=200)[1]
+        self.assertEqual(report['aguardandoResposta'],1)
+        self.assertLess((datetime.now(timezone.utc)-datetime.fromisoformat(report['proximaResposta']['AguardandoDesde'])).total_seconds(),60)
+        listed = self.req('GET','/operacao/solicitacoes?pagina=1',self.manager,expected=200)[1]['itens']
+        updated = next(r for r in listed if r['Id']==old['Id'])
+        self.assertFalse(updated['Nova']); self.assertTrue(updated['Atualizada'])
+        self.req('PUT',f'/operacao/solicitacoes/{old["Id"]}',self.manager,{'Status':'Concluída'},200)
+        self.assertEqual(self.req('GET','/operacao/resumo',self.manager,expected=200)[1]['aguardandoResposta'],0)
+        for n in range(4):
+            self.req('POST','/operacao/solicitacoes',self.tech,{'Assunto':f'Recente {n}','Descricao':'Teste'},201)
+        report = self.req('GET','/operacao/resumo',self.manager,expected=200)[1]
+        self.assertEqual([r['Assunto'] for r in report['solicitacoesRecentes']],['Recente 3','Recente 2','Recente 1'])
+
+    def test_manager_can_record_only_own_subscription_payment_and_admin_sees_it(self):
+        import services
+        services.generate_charges(12,2026)
+        charges = self.req('GET','/operacao/mensalidades',self.manager,expected=200)[1]
+        other_charge = self.req('GET','/operacao/mensalidades',self.other,expected=200)[1][0]
+        self.assertEqual(len(charges),1)
+        charge = charges[0]
+        self.req('GET','/operacao/mensalidades',self.tech,expected=403)
+        self.req('PUT',f'/operacao/mensalidades/{charge["Id"]}/pagamento',self.tech,{'dataPagamento':'2026-12-08'},403)
+        self.req('PUT',f'/operacao/mensalidades/{other_charge["Id"]}/pagamento',self.manager,{'dataPagamento':'2026-12-08'},404)
+        self.req('PUT',f'/operacao/mensalidades/{charge["Id"]}/pagamento',self.manager,{'dataPagamento':'inválida'},400)
+        paid = self.req('PUT',f'/operacao/mensalidades/{charge["Id"]}/pagamento',self.manager,{'dataPagamento':'2026-12-08'},200)[1]
+        self.assertTrue(paid['Paga'])
+        master = self.req('POST','/auth/login',data={'area':'admin','email':'master@test.local','senha':PASSWORD},expected=200)[1]['token']
+        admin_list = self.req('GET','/cobrancas?mes=12&ano=2026',master,expected=200)[1]
+        self.assertTrue(next(r for r in admin_list if r['Id']==charge['Id'])['Paga'])
+        self.req('PUT',f'/cobrancas/{charge["Id"]}/pagamento',master,{'paga':False},200)
+        self.assertFalse(self.req('GET','/operacao/mensalidades',self.manager,expected=200)[1][0]['Paga'])
+        self.req('PUT',f'/cobrancas/{charge["Id"]}/pagamento',master,{'paga':True,'dataPagamento':'2026-12-09'},200)
+        listed = self.req('GET','/operacao/mensalidades',self.manager,expected=200)[1][0]
+        self.assertTrue(listed['Paga'])
+        self.req('PUT',f'/operacao/mensalidades/{charge["Id"]}/pagamento',self.manager,{'dataPagamento':'2026-12-08'},409)
 
     def test_pagination_search_and_totals_remain_tenant_scoped(self):
         with transaction() as c:

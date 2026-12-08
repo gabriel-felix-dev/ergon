@@ -273,11 +273,20 @@ a {
 }
 
 .user-menu details summary {
+  display:flex;
+  align-items:center;
+  gap:10px;
   list-style:none;
-  padding:5px 8px;
-  color:#8292a1;
+  padding:7px 12px;
+  border:1px solid #e3e9ee;
+  border-radius:10px;
+  background:white;
+  color:inherit;
   cursor:pointer
 }
+.user-menu details summary:hover,.user-menu details[open] summary { background:#f5faf9; border-color:#c7dfda }
+.user-menu details summary:focus-visible { outline:2px solid #16a99c; outline-offset:3px }
+.user-menu-chevron { color:#8292a1; margin-left:4px }
 
 .user-menu details summary::-webkit-details-marker {
   display:none
@@ -1250,7 +1259,7 @@ td small {
   .topbar-info {
     display:none
   }
-  .user-menu>div {
+  .user-menu .user-menu-identity {
     display:none
   }
   .content {

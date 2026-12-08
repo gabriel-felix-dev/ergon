@@ -13,6 +13,7 @@ test('prefetch and navigation share the same default page key', () => {
   assert.equal(new URLSearchParams(path.split('?')[1]).get('usuario'),'3')
   assert.equal(new URLSearchParams(path.split('?')[1]).get('status'),'todos')
   assert.equal(tenantPath('chat',{period}),null)
+  assert.equal(tenantPath('mensalidades',{period}),'/mensalidades')
 })
 
 test('idle prefetch is sequential, shares pending reads, and stops after navigation', async () => {

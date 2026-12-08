@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 
-export default function UserMenu({ children }) {
+export default function UserMenu({ name, description, children }) {
   const menu = useRef(null)
 
   useEffect(() => {
@@ -24,7 +24,7 @@ export default function UserMenu({ children }) {
   return <details ref={menu} onClick={event => {
     if (event.target.closest('button')) menu.current?.removeAttribute('open')
   }}>
-    <summary aria-label="Abrir menu do usuário">⌄</summary>
+    <summary aria-label="Abrir menu do usuário"><span className="avatar" aria-hidden="true">{name?.charAt(0)?.toUpperCase()}</span><span className="user-menu-identity"><strong>{name}</strong><small>{description}</small></span><span className="user-menu-chevron" aria-hidden="true">⌄</span></summary>
     <div className="dropdown">{children}</div>
   </details>
 }

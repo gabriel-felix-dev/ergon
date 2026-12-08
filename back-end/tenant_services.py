@@ -189,6 +189,11 @@ def listing(user, resource, filters):
     if resource == 'clientes':
         join = ' JOIN public."ClienteConta" a ON a."Id"=r."IdConta"'
         projection += ', a."Email"'
+    elif resource == 'solicitacoes':
+        join = ''' LEFT JOIN LATERAL (SELECT response."IdAutor" FROM public."RespostaSolicitacao" response
+            WHERE response."IdAssistenciaTecnica"=r."IdAssistenciaTecnica" AND response."IdSolicitacao"=r."Id"
+            ORDER BY response."Id" DESC LIMIT 1) last ON TRUE'''
+        projection += ', last."IdAutor" AS "_UltimoAutor"'
     search = str(filters.get('busca', '')).strip()[:255]
     if search:
         # Parâmetros literais: %, _ e barras não ampliam a pesquisa.
@@ -214,11 +219,21 @@ def listing(user, resource, filters):
         query_args.extend([limit, (page - 1) * limit])
     with transaction(read_only=True) as c:
         rows = all_rows(c, query, query_args)
+        def serialize(row):
+            result = clean({k:v for k,v in row.items() if k not in ('_Total','_UltimoAutor')})
+            if resource == 'solicitacoes':
+                pending = row['Ativo'] and row['Status'] not in ('Concluída','Cancelada')
+                last_author = row['_UltimoAutor']
+                result['Nova'] = pending and last_author is None and row['IdAutor'] != user['id']
+                result['Atualizada'] = pending and last_author is not None and last_author != user['id'] and (
+                    row['IdAutor'] == user['id'] or row['IdDestinatario'] == user['id'] or
+                    (user['tipo'] == 'Gerente' and row['IdDestinatario'] is None))
+            return result
         if paginated:
             total = rows[0]['_Total'] if rows else one(c, f'SELECT COUNT(*) AS n FROM public."{table}" r{join} WHERE {where}', args)['n']
-            return {'itens': [clean({k: v for k, v in row.items() if k != '_Total'}) for row in rows],
+            return {'itens': [serialize(row) for row in rows],
                     'total': total, 'pagina': page, 'limite': limit}
-        return [clean(r) for r in rows]
+        return [serialize(r) for r in rows]
 
 
 def detail(user, resource, record_id):
@@ -627,16 +642,35 @@ def _overview(c, user, financial_period=None):
             GROUP BY f."Id",f."Nome" ORDER BY f."Nome") items) AS responsaveis''')
         args.extend([user['assistenciaId'], user['tipo'] == 'Gerente', user['id']])
         where, request_args = scope(user, 'solicitacoes')
-        projections.append(f'''(SELECT row_to_json(totals) FROM (SELECT
-            COUNT(*) FILTER (WHERE last."IdAutor" IS NULL AND r."IdAutor"<>%s) AS novas,
-            COUNT(*) FILTER (WHERE last."IdAutor"<>%s AND (r."IdAutor"=%s OR r."IdDestinatario"=%s
-                OR (%s AND r."IdDestinatario" IS NULL))) AS atualizadas
+        projections.append(f'''(WITH authorized AS (
+            SELECT r."Id",r."Assunto",r."Status",r."IdAutor",r."IdDestinatario",r."CriadoEm",
+                author."Nome" AS "Autor",last."IdAutor" AS "UltimoAutor",
+                COALESCE(last."CriadoEm",r."CriadoEm") AS "UltimaAtividade"
             FROM public."Solicitacao" r
-            LEFT JOIN (SELECT DISTINCT ON ("IdSolicitacao") "IdSolicitacao", "IdAutor"
+            JOIN public."GerenteAssistencia" author ON author."Id"=r."IdAutor"
+                AND author."IdAssistenciaTecnica"=r."IdAssistenciaTecnica"
+            LEFT JOIN (SELECT DISTINCT ON ("IdSolicitacao") "IdSolicitacao","IdAutor","CriadoEm"
                 FROM public."RespostaSolicitacao" WHERE "IdAssistenciaTecnica"=%s
                 ORDER BY "IdSolicitacao", "Id" DESC) last ON last."IdSolicitacao"=r."Id"
-            WHERE {where} AND r."Ativo" AND r."Status" NOT IN ('Concluída','Cancelada')) totals) AS solicitacoes''')
-        args.extend([user['id'], user['id'], user['id'], user['id'], user['tipo'] == 'Gerente', user['assistenciaId'], *request_args])
+            WHERE {where} AND r."Ativo"
+        ), activity AS (
+            SELECT *, ("Status" NOT IN ('Concluída','Cancelada') AND COALESCE("UltimoAutor","IdAutor")<>%s
+                AND ("IdDestinatario"=%s OR "IdAutor"=%s OR (%s AND "IdDestinatario" IS NULL))) AS "AguardaResposta"
+            FROM authorized
+        ) SELECT json_build_object(
+            'novas',COUNT(*) FILTER (WHERE "Status" NOT IN ('Concluída','Cancelada') AND "UltimoAutor" IS NULL AND "IdAutor"<>%s),
+            'atualizadas',COUNT(*) FILTER (WHERE "Status" NOT IN ('Concluída','Cancelada') AND "UltimoAutor"<>%s
+                AND ("IdAutor"=%s OR "IdDestinatario"=%s OR (%s AND "IdDestinatario" IS NULL))),
+            'aguardando',COUNT(*) FILTER (WHERE "AguardaResposta"),
+            'recentes',(SELECT COALESCE(json_agg(items),'[]'::json) FROM (
+                SELECT "Id","Assunto","Status","IdAutor","Autor","CriadoEm","AguardaResposta"
+                FROM activity ORDER BY "CriadoEm" DESC,"Id" DESC LIMIT 3) items),
+            'proxima',(SELECT row_to_json(item) FROM (
+                SELECT "Id","Assunto","Status","UltimaAtividade" AS "AguardandoDesde"
+                FROM activity WHERE "AguardaResposta" ORDER BY "UltimaAtividade","Id" LIMIT 1) item)
+        ) FROM activity) AS solicitacoes''')
+        args.extend([user['assistenciaId'], *request_args, user['id'], user['id'], user['id'], user['tipo'] == 'Gerente',
+                     user['id'], user['id'], user['id'], user['id'], user['tipo'] == 'Gerente'])
     if financial_period:
         projections.append('''(SELECT json_build_object(
             'receitas', COALESCE(SUM("Valor") FILTER (WHERE "Tipo"='Receita'), 0)::text,
@@ -652,7 +686,9 @@ def _overview(c, user, financial_period=None):
         result['dispositivos'] = data['dispositivos']
     else:
         result.update(porResponsavel=data['responsaveis'], novasSolicitacoes=data['solicitacoes']['novas'],
-                      atualizadasSolicitacoes=data['solicitacoes']['atualizadas'])
+                      atualizadasSolicitacoes=data['solicitacoes']['atualizadas'],
+                      aguardandoResposta=data['solicitacoes']['aguardando'],
+                      solicitacoesRecentes=data['solicitacoes']['recentes'], proximaResposta=data['solicitacoes']['proxima'])
     if financial_period:
         # O JSON transporta centavos como texto para nunca passar por float.
         result.update({key: Decimal(value) for key, value in data['financeiro'].items()})
@@ -665,6 +701,32 @@ def dashboard(user, filters):
     period = period_bounds(filters)
     with transaction(read_only=True) as c:
         return _overview(c, user, financial_period=period)
+
+
+def subscription_charges(user):
+    manager(user)
+    with transaction(read_only=True) as c:
+        return all_rows(c, '''SELECT b."Id",b."Mes",b."Ano",b."Valor",b."Paga",b."DataPagamento",b."GeradoEm",
+            p."Nome" AS "Plano" FROM public."CobrancaAssinatura" b
+            JOIN public."AssistenciaTecnica" a ON a."Id"=b."IdAssistenciaTecnica"
+            JOIN public."PlanoAssinatura" p ON p."Id"=a."IdPlanoAssinatura"
+            WHERE b."IdAssistenciaTecnica"=%s ORDER BY b."Ano" DESC,b."Mes" DESC,b."Id" DESC''', (user['assistenciaId'],))
+
+
+def pay_subscription(user, charge_id, data):
+    manager(user)
+    payment_date = validate_date(required(data, 'dataPagamento', 10))
+    with transaction() as c:
+        lock_tenant(c, user)
+        row = one(c, '''SELECT "Id","Paga" FROM public."CobrancaAssinatura"
+            WHERE "Id"=%s AND "IdAssistenciaTecnica"=%s FOR UPDATE''', (charge_id,user['assistenciaId']))
+        if not row:
+            raise RuleError('Mensalidade não encontrada',404)
+        if row['Paga']:
+            raise RuleError('Esta mensalidade já está paga',409)
+        return one(c, '''UPDATE public."CobrancaAssinatura" SET "Paga"=TRUE,"DataPagamento"=%s
+            WHERE "Id"=%s AND "IdAssistenciaTecnica"=%s RETURNING "Id","Paga","DataPagamento"''',
+            (payment_date,charge_id,user['assistenciaId']))
 
 
 def business(user, data=None):

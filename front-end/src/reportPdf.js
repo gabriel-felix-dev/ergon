@@ -9,6 +9,8 @@ const definitions = {
   receitas: {title:'Receitas',financial:true,columns:[['Nome','Nome'],['Descricao','Descrição'],['Valor','Valor'],['Data','Data'],['Ativo','Situação']]},
   despesas: {title:'Despesas',financial:true,columns:[['Nome','Nome'],['Descricao','Descrição'],['Valor','Valor'],['Data','Data'],['Ativo','Situação']]},
   fornecedores: {title:'Fornecedores',columns:[['Nome','Nome'],['Email','Email'],['Telefone','Telefone'],['Ativo','Situação']]},
+  'administracao-assistencias': {title:'Assistências',wide:true,columns:[['Nome','Assistência'],['Documento','Documento'],['Plano','Plano'],['ValorMensal','Mensalidade'],['Email','Email'],['Telefone','Telefone'],['Ativo','Situação']]},
+  'administracao-cobrancas': {title:'Cobranças de assinatura',wide:true,financial:true,columns:[['Assistencia','Assistência'],['Plano','Plano'],['Mes','Mês'],['Ano','Ano'],['Valor','Valor'],['Paga','Situação'],['DataPagamento','Pagamento']]},
 }
 
 export function createReportPdf(resource, rows, {company='',period='',references={},now=new Date()} = {}) {
@@ -23,6 +25,7 @@ export function createReportPdf(resource, rows, {company='',period='',references
     if (key.startsWith('Valor')) return money(value)
     if (key.startsWith('Data')) return date(value)
     if (key === 'Ativo') return value ? 'Ativo':'Inativo'
+    if (key === 'Paga') return value ? 'Paga':'Em aberto'
     if (key === 'Status' && resource === 'os' && value === 'Concluída') return 'Concluída - aguardando pagamento'
     const source = {IdCliente:'clientes',IdResponsavel:'usuarios',IdAutor:'usuarios',IdDestinatario:'usuarios'}[key]
     if (source) return references[source]?.find(item => String(item.Id) === String(value))?.Nome || (value ? `#${value}`:'Gerentes')
