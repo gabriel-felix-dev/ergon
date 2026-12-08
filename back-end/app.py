@@ -275,13 +275,22 @@ def dashboard():
         year = int(request.args.get('ano', datetime.now(ZoneInfo('America/Bahia')).year))
     except ValueError:
         raise services.RuleError('Ano inválido') from None
-    return services.dashboard(year)
+    month = request.args.get('mes')
+    if month is not None:
+        month, year = period()
+    return services.dashboard(year, month)
 
 
 @app.get('/api/assistencias')
 def assistances():
     actor()
     return services.list_assistances(request.args.get('ativo', 'ativos'))
+
+
+@app.get('/api/assistencias/opcoes')
+def assistance_choices():
+    actor()
+    return services.assistance_choices(request.args.get('busca', ''))
 
 
 @app.get('/api/assistencias/<int:assistance_id>')
@@ -306,7 +315,34 @@ def charges():
     actor()
     services.generate_due_charges()
     month, year = period()
-    return services.charges(month, year)
+    assistance_id = request.args.get('assistencia')
+    if assistance_id is not None:
+        assistance_id = services.positive_id(assistance_id, 'Assistência')
+    return services.charges(month, year, assistance_id)
+
+
+@app.get('/api/cobrancas/projecao')
+def project_charges():
+    actor()
+    month, year = period()
+    return services.project_charges(month, year)
+
+
+@app.get('/api/cobrancas/<int:charge_id>')
+def charge(charge_id):
+    actor()
+    return services.charge(charge_id)
+
+
+@app.put('/api/cobrancas/<int:charge_id>')
+def update_charge(charge_id):
+    actor()
+    return services.update_charge(charge_id, body())
+
+
+@app.delete('/api/cobrancas/<int:charge_id>')
+def delete_charge(charge_id):
+    return services.delete_charge(actor(master=True), charge_id)
 
 
 @app.post('/api/cobrancas/gerar')

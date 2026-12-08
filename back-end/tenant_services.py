@@ -749,8 +749,8 @@ def subscription_charges(user):
         return all_rows(c, '''SELECT b."Id",b."Mes",b."Ano",b."Valor",b."Paga",b."DataPagamento",b."GeradoEm",
             p."Nome" AS "Plano" FROM public."CobrancaAssinatura" b
             JOIN public."AssistenciaTecnica" a ON a."Id"=b."IdAssistenciaTecnica"
-            JOIN public."PlanoAssinatura" p ON p."Id"=a."IdPlanoAssinatura"
-            WHERE b."IdAssistenciaTecnica"=%s ORDER BY b."Ano" DESC,b."Mes" DESC,b."Id" DESC''', (user['assistenciaId'],))
+            JOIN public."PlanoAssinatura" p ON p."Id"=b."IdPlanoAssinatura"
+            WHERE b."Ativo" AND b."IdAssistenciaTecnica"=%s ORDER BY b."Ano" DESC,b."Mes" DESC,b."Id" DESC''', (user['assistenciaId'],))
 
 
 def pay_subscription(user, charge_id, data):
@@ -759,7 +759,7 @@ def pay_subscription(user, charge_id, data):
     with transaction() as c:
         lock_tenant(c, user)
         row = one(c, '''SELECT "Id","Paga" FROM public."CobrancaAssinatura"
-            WHERE "Id"=%s AND "IdAssistenciaTecnica"=%s FOR UPDATE''', (charge_id,user['assistenciaId']))
+            WHERE "Id"=%s AND "IdAssistenciaTecnica"=%s AND "Ativo" FOR UPDATE''', (charge_id,user['assistenciaId']))
         if not row:
             raise RuleError('Mensalidade não encontrada',404)
         if row['Paga']:

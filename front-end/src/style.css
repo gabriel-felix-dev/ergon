@@ -815,6 +815,61 @@ td small {
   color:#2a4254
 }
 
+.history-charge {
+  display:grid;
+  grid-template-columns:1fr auto auto;
+  gap:12px;
+  align-items:center;
+  width:100%;
+  text-align:left;
+  background:transparent;
+  border:0;
+  border-bottom:1px solid #edf1f3;
+  padding:14px 4px;
+  color:#2d4354;
+  font:inherit;
+  cursor:pointer
+}
+
+.history-charge:hover,.history-charge:focus-visible {
+  background:#f1f9f8
+}
+
+.admin-billing-filter { margin-bottom:18px }
+.admin-assistance-filter { position:relative; width:min(100%,360px) }
+.admin-assistance-filter summary { justify-content:space-between; list-style:none }
+.admin-assistance-filter summary::-webkit-details-marker { display:none }
+.admin-assistance-options {
+  position:absolute;
+  z-index:5;
+  top:calc(100% + 6px);
+  left:0;
+  width:100%;
+  background:#fff;
+  border:1px solid #dce7eb;
+  border-radius:10px;
+  padding:14px;
+  box-shadow:0 12px 28px #15324420
+}
+.admin-assistance-options button {
+  display:block;
+  width:100%;
+  text-align:left;
+  padding:9px;
+  border:0;
+  border-radius:5px;
+  background:transparent;
+  color:#244457;
+  font:inherit;
+  cursor:pointer
+}
+.admin-assistance-options button:hover,.admin-assistance-options button[aria-pressed=true] { background:#e8f7f5 }
+.admin-assistance-options small { display:block; color:#657e90; margin-top:8px }
+.admin-month-controls input[type=month] { width:220px; min-width:0 }
+.chart-col[hidden] { display:none }
+.chart.admin-month-chart { display:flex; justify-content:center }
+.admin-month-chart .chart-col { flex:0 1 240px }
+
 .period-controls {
   display:flex;
   gap:8px

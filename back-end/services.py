@@ -263,6 +263,12 @@ def list_assistances(status='ativos'):
             ORDER BY a."Nome"''', (status, status, status))
 
 
+def assistance_choices(search=''):
+    with transaction(read_only=True) as c:
+        return all_rows(c, '''SELECT "Id", "Nome" FROM public."AssistenciaTecnica"
+            WHERE POSITION(LOWER(%s) IN LOWER("Nome")) > 0 ORDER BY "Nome", "Id" LIMIT 10''', (search.strip(),))
+
+
 def assistance(assistance_id):
     with transaction() as c:
         row = one(c, '''SELECT a."Id", a."Nome", a."Documento", a."Email", a."Telefone",
@@ -273,7 +279,7 @@ def assistance(assistance_id):
         if not row:
             raise RuleError('Assistência não encontrada', 404)
         row['Cobrancas'] = all_rows(c, '''SELECT "Id", "Mes", "Ano", "Valor", "Paga", "DataPagamento"
-            FROM public."CobrancaAssinatura" WHERE "IdAssistenciaTecnica" = %s
+            FROM public."CobrancaAssinatura" WHERE "IdAssistenciaTecnica" = %s AND "Ativo"
             ORDER BY "Ano" DESC, "Mes" DESC''', (assistance_id,))
         return row
 
@@ -328,7 +334,7 @@ def deactivate_assistance(user, assistance_id):
         if not row:
             raise RuleError('Assistência ativa não encontrada', 404)
         outstanding = one(c, '''SELECT "Id" FROM public."CobrancaAssinatura"
-            WHERE "IdAssistenciaTecnica" = %s AND NOT "Paga" LIMIT 1''', (assistance_id,))
+            WHERE "IdAssistenciaTecnica" = %s AND "Ativo" AND NOT "Paga" LIMIT 1''', (assistance_id,))
         if outstanding:
             raise RuleError('Não é possível desativar assistência com cobrança em aberto', 409)
         execute(c, '''UPDATE public."AssistenciaTecnica" SET "Ativo" = FALSE WHERE "Id" = %s''', (assistance_id,))
@@ -355,7 +361,7 @@ def generate_due_charges(today=None):
     return {'geradas': 0, 'mes': today.month, 'ano': today.year}
 
 
-def charges(month, year):
+def charges(month, year, assistance_id=None):
     if month not in range(1, 13) or year not in range(2000, 10000):
         raise RuleError('Mês ou ano inválido')
     with transaction() as c:
@@ -365,7 +371,69 @@ def charges(month, year):
             FROM public."CobrancaAssinatura" b
             JOIN public."AssistenciaTecnica" a ON a."Id" = b."IdAssistenciaTecnica"
             JOIN public."PlanoAssinatura" p ON p."Id" = b."IdPlanoAssinatura"
-            WHERE b."Mes" = %s AND b."Ano" = %s ORDER BY a."Nome"''', (month, year))
+            WHERE b."Ativo" AND b."Mes" = %s AND b."Ano" = %s
+              AND (%s::int IS NULL OR a."Id" = %s) ORDER BY a."Nome"''',
+            (month, year, assistance_id, assistance_id))
+
+
+def charge(charge_id):
+    with transaction(read_only=True) as c:
+        row = one(c, '''SELECT b."Id", b."Mes", b."Ano", b."Valor", b."Paga", b."DataPagamento",
+            b."GeradoEm", a."Id" AS "AssistenciaId", a."Nome" AS "Assistencia", p."Nome" AS "Plano"
+            FROM public."CobrancaAssinatura" b
+            JOIN public."AssistenciaTecnica" a ON a."Id" = b."IdAssistenciaTecnica"
+            JOIN public."PlanoAssinatura" p ON p."Id" = b."IdPlanoAssinatura"
+            WHERE b."Id" = %s AND b."Ativo"''', (charge_id,))
+        if not row:
+            raise RuleError('Cobrança não encontrada', 404)
+        return row
+
+
+def update_charge(charge_id, data):
+    value = amount(data.get('valor'))
+    month = positive_id(data.get('mes'), 'Mês')
+    year = positive_id(data.get('ano'), 'Ano')
+    if month not in range(1, 13) or year not in range(2000, 10000):
+        raise RuleError('Mês ou ano inválido')
+    with transaction() as c:
+        # O mesmo bloqueio usado pelo pagamento protege a condição "ainda não paga".
+        row = one(c, '''SELECT "Paga" FROM public."CobrancaAssinatura"
+            WHERE "Id" = %s AND "Ativo" FOR UPDATE''', (charge_id,))
+        if not row:
+            raise RuleError('Cobrança não encontrada', 404)
+        if row['Paga']:
+            raise RuleError('Cobrança paga não pode ser editada', 409)
+        execute(c, '''UPDATE public."CobrancaAssinatura" SET "Valor" = %s, "Mes" = %s, "Ano" = %s
+            WHERE "Id" = %s''', (value, month, year, charge_id))
+    return charge(charge_id)
+
+
+def delete_charge(user, charge_id):
+    require_master(user)
+    with transaction() as c:
+        row = one(c, '''SELECT "Paga" FROM public."CobrancaAssinatura"
+            WHERE "Id" = %s AND "Ativo" FOR UPDATE''', (charge_id,))
+        if not row:
+            raise RuleError('Cobrança não encontrada', 404)
+        if row['Paga']:
+            raise RuleError('Cobrança paga não pode ser excluída', 409)
+        execute(c, '''UPDATE public."CobrancaAssinatura" SET "Ativo" = FALSE WHERE "Id" = %s''', (charge_id,))
+    return {'mensagem': 'Cobrança excluída'}
+
+
+def project_charges(month, year):
+    if month not in range(1, 13) or year not in range(2000, 10000):
+        raise RuleError('Mês ou ano inválido')
+    with transaction(read_only=True) as c:
+        result = one(c, '''SELECT COUNT(*)::int AS "Emitidas", COALESCE(SUM("Valor"), 0) AS "ValorEmitido"
+            FROM public."CobrancaAssinatura" WHERE "Ativo" AND "Mes" = %s AND "Ano" = %s''', (month, year))
+        pending = one(c, '''SELECT COUNT(*)::int AS "Novas", COALESCE(SUM(p."ValorMensal"), 0) AS "ValorAGerar"
+            FROM public."AssistenciaTecnica" a JOIN public."PlanoAssinatura" p ON p."Id" = a."IdPlanoAssinatura"
+            WHERE a."Ativo" AND NOT EXISTS (SELECT 1 FROM public."CobrancaAssinatura" b
+                WHERE b."IdAssistenciaTecnica" = a."Id" AND b."Mes" = %s AND b."Ano" = %s)''', (month, year))
+        result.update(pending)
+        return {**result, 'Mes': month, 'Ano': year, 'Total': result['Emitidas'] + result['Novas'],
+                'ValorTotal': result['ValorEmitido'] + result['ValorAGerar']}
 
 
 def set_charge_paid(charge_id, data):
@@ -380,7 +448,7 @@ def set_charge_paid(charge_id, data):
             raise RuleError('Data de pagamento inválida') from None
     with transaction() as c:
         row = one(c, '''UPDATE public."CobrancaAssinatura" SET "Paga" = %s, "DataPagamento" = %s
-            WHERE "Id" = %s RETURNING "Id", "Paga", "DataPagamento"''',
+            WHERE "Id" = %s AND "Ativo" RETURNING "Id", "Paga", "DataPagamento"''',
             (paid, payment_date, charge_id))
         if not row:
             raise RuleError('Cobrança não encontrada', 404)
@@ -392,7 +460,7 @@ def overview():
         assistance_counts = one(c, '''SELECT COUNT(*)::int AS "Total",
             COUNT(*) FILTER (WHERE "Ativo")::int AS "Ativas"
             FROM public."AssistenciaTecnica"''')
-        last_period = one(c, '''SELECT "Mes", "Ano" FROM public."CobrancaAssinatura"
+        last_period = one(c, '''SELECT "Mes", "Ano" FROM public."CobrancaAssinatura" WHERE "Ativo"
             ORDER BY "Ano" DESC, "Mes" DESC LIMIT 1''')
         period = None
         if last_period:
@@ -401,21 +469,24 @@ def overview():
                 COUNT(*) FILTER (WHERE NOT "Paga")::int AS "Abertas",
                 COALESCE(SUM("Valor") FILTER (WHERE "Paga"), 0) AS "Recebido",
                 COALESCE(SUM("Valor") FILTER (WHERE NOT "Paga"), 0) AS "Pendente"
-                FROM public."CobrancaAssinatura" WHERE "Mes" = %s AND "Ano" = %s''',
+                FROM public."CobrancaAssinatura" WHERE "Ativo" AND "Mes" = %s AND "Ano" = %s''',
                 (last_period['Mes'], last_period['Ano']))
             period.update(last_period)
         return {'assistencias': assistance_counts, 'periodo': period}
 
 
-def dashboard(year):
+def dashboard(year, month=None):
     if year not in range(2000, 10000):
         raise RuleError('Ano inválido')
+    if month is not None and month not in range(1, 13):
+        raise RuleError('Mês inválido')
     with transaction() as c:
         monthly = all_rows(c, '''SELECT "Mes", COUNT(*)::int AS "Total",
             COUNT(*) FILTER (WHERE "Paga")::int AS "Pagas",
             COALESCE(SUM("Valor") FILTER (WHERE "Paga"), 0) AS "Recebido",
             COALESCE(SUM("Valor") FILTER (WHERE NOT "Paga"), 0) AS "Pendente"
-            FROM public."CobrancaAssinatura" WHERE "Ano" = %s GROUP BY "Mes" ORDER BY "Mes"''', (year,))
+            FROM public."CobrancaAssinatura" WHERE "Ativo" AND "Ano" = %s
+                AND (%s::int IS NULL OR "Mes" = %s) GROUP BY "Mes" ORDER BY "Mes"''', (year, month, month))
         by_plan = all_rows(c, '''SELECT p."Nome" AS "Plano", COUNT(a."Id")::int AS "Assistencias"
             FROM public."PlanoAssinatura" p LEFT JOIN public."AssistenciaTecnica" a
               ON a."IdPlanoAssinatura" = p."Id" AND a."Ativo"

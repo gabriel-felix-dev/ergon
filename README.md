@@ -20,7 +20,7 @@ Sistema web multi-tenant baseado em `idealizacao-sistema/idealizacao-ergon-multi
 
 Requisitos: Python 3.12+, Node.js 22+, PostgreSQL 16+ e um servidor SMTP para convites e recuperação.
 
-1. Em um **banco vazio**, aplique [`data-base/script/script-ergon.sql`](data-base/script/script-ergon.sql), depois [`data-base/script/migracao-001-multi-tenant.sql`](data-base/script/migracao-001-multi-tenant.sql), [`migracao-002-os-pecas-conclusao.sql`](data-base/script/migracao-002-os-pecas-conclusao.sql), [`migracao-003-preco-unitario-os.sql`](data-base/script/migracao-003-preco-unitario-os.sql) e [`migracao-004-preco-cadastro-peca.sql`](data-base/script/migracao-004-preco-cadastro-peca.sql). Em banco que já contém a área administrativa, faça backup e aplique somente as migrações ainda pendentes, na ordem 001 → 002 → 003 → 004, uma vez cada. No Supabase, aplique também [`supabase-hardening.sql`](data-base/script/supabase-hardening.sql). Não recrie as tabelas existentes.
+1. Em um **banco vazio**, aplique [`data-base/script/script-ergon.sql`](data-base/script/script-ergon.sql), depois [`data-base/script/migracao-001-multi-tenant.sql`](data-base/script/migracao-001-multi-tenant.sql), [`migracao-002-os-pecas-conclusao.sql`](data-base/script/migracao-002-os-pecas-conclusao.sql), [`migracao-003-preco-unitario-os.sql`](data-base/script/migracao-003-preco-unitario-os.sql), [`migracao-004-preco-cadastro-peca.sql`](data-base/script/migracao-004-preco-cadastro-peca.sql) e [`migracao-005-cobranca-soft-delete.sql`](data-base/script/migracao-005-cobranca-soft-delete.sql). Em banco que já contém a área administrativa, faça backup e aplique somente as migrações ainda pendentes, na ordem 001 → 002 → 003 → 004 → 005, uma vez cada. No Supabase, aplique também [`supabase-hardening.sql`](data-base/script/supabase-hardening.sql). Não recrie as tabelas existentes.
 2. Configure as variáveis de ambiente da API. Exemplo em shell POSIX:
 
    ```sh
@@ -62,18 +62,30 @@ Requisitos: Python 3.12+, Node.js 22+, PostgreSQL 16+ e um servidor SMTP para co
 
 Para ensaiar sem envio externo, rode `back-end/.venv/bin/python back-end/tests/smtp_capture.py` em outro terminal e mantenha `MAIL_SERVER=127.0.0.1`, `MAIL_PORT=1025`, `MAIL_USE_TLS=false` e sem credenciais de SMTP. Abra `http://127.0.0.1:8025/` para ver os emails recebidos e acessar os links de convite e recuperação.
 
+## QA administrativo
+
+Cobranças abrem os mesmos detalhes na lista de pagamentos e no histórico da assistência. Ambos os administradores podem editar valor, mês e ano enquanto a cobrança estiver em aberto; assistência e plano de emissão são preservados. Só o Master pode excluir logicamente uma cobrança em aberto. A correção manual de pagamentos já existente continua disponível aos administradores. A exclusão retira o registro das listagens, relatórios, totais e mensalidades do gerente, sem apagar dados ou permitir regenerar a cobrança no mesmo período.
+
+A lista de pagamentos inclui filtro de assistência com pesquisa por nome e até 10 opções por consulta, inclusive assistências inativas com histórico. A simulação soma os valores reais já emitidos e os planos atuais de assistências ativas ainda sem cobrança no mês/ano selecionado; não escreve no banco. O dashboard usa seleção mensal com navegação entre meses, e o cartão Assistências conta somente cadastros ativos.
+
+**Publicação:** aplicar a migração 005 após as anteriores e antes da API; depois publicar o frontend. A coluna `CobrancaAssinatura.Ativo` recebe `TRUE` para os registros existentes, preservando pagamentos, valores, vínculos, unicidade e RLS. Não exige recadastrar dados.
+
+Para reproduzir o QA de navegador, use banco LOCAL descartável `ergon_admin_test` com esquema até 005. Na pasta `back-end`, inicie `PYTHONPATH=. python tests/serve_admin_qa.py` com `DATABASE_URL` local e `JWT_SECRET` de teste; o servidor recria fixtures locais e atende em `127.0.0.1:5019`. No Vite, defina `ERGON_DEV_API_TARGET=http://127.0.0.1:5019`, deixe `VITE_API_URL` vazio e use porta 5189. Execute `node front-end/tests/admin-qa.cjs` com Playwright disponível (`PLAYWRIGHT_MODULE` e `CHROME_PATH` são opcionais). Ele verifica ambos os perfis, edição pela lista e histórico, bloqueio de cobranças pagas, exclusão, pesquisa além das 10 opções iniciais, simulação sem emissão e navegação dezembro/janeiro, com capturas desktop/mobile em `temp/tenant-verification/admin-qa`.
+
+Execute `test_admin_charge_migration.py` separadamente em um banco LOCAL **vazio** chamado `ergon_admin_migration_test`; esse teste aplica o esquema legado e a migração 005 duas vezes para verificar preservação e idempotência. O teste administrativo anterior permanece em `test_admin_system.py`.
+
 ## Cobranças automáticas
 
 O Worker inclui um Cron Trigger diário às 12h UTC (9h de Brasília), que gera as cobranças do mês a partir do dia 15 sem depender de acessos ao sistema. O handler encaminha uma chamada WSGI interna autenticada, usando os mesmos bindings do banco. A emissão também continua disponível pela API e pelo comando `back-end/.venv/bin/python back-end/generate_charges.py`. Cada assistência recebe no máximo uma cobrança por mês; o valor é copiado do plano no momento da emissão. A confirmação do pagamento é manual: o sistema não processa transações financeiras. O agendamento precisa ser publicado e conferido no painel Cloudflare antes do uso em produção.
 
 ## Verificação
 
-Para a integração administrativa, use um banco descartável chamado `ergon_admin_test`; para a operação, use um PostgreSQL **local** chamado `ergon_tenant_test`. Aplique o esquema base e as migrações 001, 002, 003 e 004 em ambos. O teste operacional recusa hosts remotos. Os testes limpam as tabelas dos bancos de teste:
+Para a integração administrativa, use um banco descartável chamado `ergon_admin_test`; para a operação, use um PostgreSQL **local** chamado `ergon_tenant_test`. Aplique o esquema base e as migrações 001, 002, 003, 004 e 005 em ambos. O teste operacional recusa hosts remotos. Os testes limpam as tabelas dos bancos de teste:
 
 ```sh
 JWT_SECRET='segredo-local-com-mais-de-trinta-e-dois-caracteres' \
 DATABASE_URL='postgresql://usuario:senha@localhost:5432/ergon_admin_test' \
-back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_admin_system.py' -v
+back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_admin_charges.py' -v
 
 back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_auth.py' -v
 back-end/.venv/bin/python -m unittest discover -s back-end/tests -p 'test_chatbot.py' -v
