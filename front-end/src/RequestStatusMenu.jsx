@@ -55,11 +55,11 @@ export default function RequestStatusMenu({ value, onChange, disabled }) {
       onClick={() => setOpen(current => !current)} onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true) }
       }}>
-      <span className="request-status-dot" aria-hidden="true" />{value}<span className="request-status-chevron" aria-hidden="true" />
+      <span className="request-status-dot" aria-hidden="true" />{value}<span className="dropdown-chevron" aria-hidden="true" />
     </button>
-    {open && <div className="request-status-options" role="menu" aria-label="Opções de status" onKeyDown={moveFocus}>
+    {open && <div className="request-status-options dropdown-surface" role="menu" aria-label="Opções de status" onKeyDown={moveFocus}>
       {statuses.map(status => <button key={status.label} type="button" role="menuitemradio" aria-checked={status.label === value}
-        className={`request-status-option request-status-${status.tone}`} onClick={() => choose(status.label)}>
+        className={`dropdown-option request-status-option request-status-${status.tone}`} onClick={() => choose(status.label)}>
         <span className="request-status-dot" aria-hidden="true" />{status.label}{status.label === value && <span className="request-status-check" aria-hidden="true">✓</span>}
       </button>)}
     </div>}

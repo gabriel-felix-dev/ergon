@@ -105,12 +105,12 @@
 .request-status-trigger,.request-status-readonly { display:inline-flex; align-items:center; gap:8px; min-height:36px; border:1px solid color-mix(in srgb,var(--status-color) 34%,white); border-radius:9px; padding:7px 10px; background:var(--status-soft); color:var(--status-color); font:inherit; font-size:.8rem; font-weight:650; white-space:nowrap }
 .request-status-trigger { min-width:154px; cursor:pointer }
 .request-status-trigger:hover { filter:brightness(.97) }
-.request-status-trigger:focus-visible,.request-status-option:focus-visible { outline:2px solid #16a99c; outline-offset:2px }
+.request-status-trigger:focus-visible { outline:2px solid var(--control-focus); outline-offset:-2px }
 .request-status-trigger:disabled { cursor:wait; opacity:.6 }
 .request-status-dot { width:8px; height:8px; flex-shrink:0; border-radius:50%; background:var(--status-color) }
-.request-status-chevron { width:7px; height:7px; margin-left:auto; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg) translateY(-2px) }
-.request-status-options { position:absolute; z-index:10; top:calc(100% + 6px); right:0; width:max-content; min-width:100%; padding:6px; border:1px solid #dfe7ec; border-radius:11px; background:#fff; box-shadow:0 12px 28px #07172826 }
-.request-status-option { display:flex; align-items:center; gap:10px; width:100%; border:0; border-radius:7px; padding:9px 10px; background:transparent; color:var(--status-color); text-align:left; font:inherit; font-size:.8rem; cursor:pointer }
+.request-status-menu .dropdown-chevron { color:var(--status-color) }
+.request-status-options { position:absolute; z-index:10; top:calc(100% + 6px); right:0; width:max-content; min-width:100% }
+.request-status-option { color:var(--status-color) }
 .request-status-option:hover,.request-status-option[aria-checked=true] { background:var(--status-soft) }
 .request-status-option[aria-checked=true] { font-weight:700 }
 .request-status-check { margin-left:auto }
