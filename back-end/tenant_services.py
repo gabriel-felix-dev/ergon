@@ -17,10 +17,11 @@ RESOURCES = {
     'dispositivos': ('Dispositivo', ('IdCliente', 'Marca', 'Modelo', 'Tipo')),
     'usuarios': ('GerenteAssistencia', ('Nome', 'Email', 'Celular', 'Tipo', 'Cpf')),
     'pecas': ('Peca', ('Nome', 'Marca', 'Modelo', 'Quantidade', 'ValorUnitario', 'IdFornecedor')),
+    'servicos': ('Servico', ('Nome','Descricao','ValorUnitario')),
     'fornecedores': ('Fornecedor', ('Nome', 'Email', 'Telefone')),
     'receitas': ('Lancamento', ('Nome', 'Descricao', 'Valor', 'Data')),
     'despesas': ('Lancamento', ('Nome', 'Descricao', 'Valor', 'Data')),
-    'os': ('OrdemServico', ('IdCliente', 'IdDispositivo', 'IdResponsavel', 'Diagnostico', 'ValorMaoObra', 'ValorPeca', 'DataRecebimento', 'DataPrevista', 'IdPeca', 'Status')),
+    'os': ('OrdemServico', ('IdCliente', 'IdDispositivo', 'IdResponsavel', 'Diagnostico', 'ValorMaoObra', 'ValorPeca', 'ValorServico', 'DataRecebimento', 'DataPrevista', 'IdPeca', 'Status')),
     'solicitacoes': ('Solicitacao', ('Assunto', 'Descricao', 'DescricaoPeca', 'IdDestinatario', 'Status')),
 }
 
@@ -43,6 +44,8 @@ def authorize(user, resource, write=False):
         raise RuleError('Acesso não permitido', 403)
     if role == 'Cliente' and write and resource == 'os':
         raise RuleError('Clientes podem apenas consultar ordens de serviço', 403)
+    if resource == 'servicos' and write:
+        manager(user)
     if resource in ('usuarios', 'clientes', 'fornecedores', 'receitas', 'despesas'):
         manager(user)
     if resource in ('fornecedores', 'receitas', 'despesas'):
@@ -253,6 +256,7 @@ def detail(user, resource, record_id):
                 WHERE r."IdAssistenciaTecnica"=%s AND r."IdSolicitacao"=%s ORDER BY r."Id"''', (user['assistenciaId'], record_id))
         if resource == 'os':
             row['Pecas'] = order_pieces(c, user, record_id)
+            row['Servicos'] = order_services(c,user,record_id)
             row['Cliente'] = clean(one(c, '''SELECT "Nome", "Celular" FROM public."ClienteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], row['IdCliente'])))
             row['Dispositivo'] = one(c, '''SELECT "Marca", "Modelo", "Tipo" FROM public."Dispositivo" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], row['IdDispositivo']))
             row['Pagamento'] = one(c, '''SELECT "Data", "Forma", "Valor" FROM public."PagamentoOS" WHERE "IdAssistenciaTecnica"=%s AND "IdOrdemServico"=%s''', (user['assistenciaId'], record_id))
@@ -269,9 +273,9 @@ def values(c, user, resource, data, old=None):
             out[field] = None
         elif field.startswith('Id'):
             out[field] = positive_id(value, field)
-        elif field == 'ValorUnitario' and old and value is None:
+        elif resource == 'pecas' and field == 'ValorUnitario' and old and value is None:
             out[field] = None
-        elif field in ('Valor', 'ValorMaoObra', 'ValorPeca', 'ValorUnitario'):
+        elif field in ('Valor', 'ValorMaoObra', 'ValorPeca', 'ValorServico', 'ValorUnitario'):
             out[field] = amount(0 if value in (None, '') else value) if resource == 'os' else amount(value)
         elif field in ('Data', 'DataRecebimento', 'DataPrevista'):
             out[field] = validate_date(value)
@@ -279,7 +283,7 @@ def values(c, user, resource, data, old=None):
             if isinstance(value, bool) or not re.fullmatch(r'\d+', str(value)):
                 raise RuleError('Quantidade deve ser um inteiro não negativo')
             out[field] = int(value)
-        elif field in optional and (field != 'Descricao' or resource in ('receitas','despesas')):
+        elif field in optional and (field != 'Descricao' or resource in ('receitas','despesas','servicos')):
             out[field] = str(value or '').strip()[:4000]
         elif field == 'Status':
             out[field] = 'Em aberto' if resource == 'solicitacoes' and not old else value or 'Em aberto'
@@ -345,6 +349,40 @@ def order_pieces(c, user, order_id):
         i."Quantidade" * i."ValorUnitario" AS "Subtotal", p."Nome" FROM public."OrdemServicoPeca" i
         JOIN public."Peca" p ON p."IdAssistenciaTecnica"=i."IdAssistenciaTecnica" AND p."Id"=i."IdPeca"
         WHERE i."IdAssistenciaTecnica"=%s AND i."IdOrdemServico"=%s ORDER BY i."IdPeca"''', (user['assistenciaId'], order_id))
+
+
+def order_total(row):
+    return sum((Decimal(str(row.get(key) or 0)) for key in ('ValorPeca','ValorServico','ValorMaoObra')),Decimal('0'))
+
+
+def order_services(c,user,order_id):
+    return all_rows(c, '''SELECT i."IdServico",i."ValorUnitario",s."Nome",s."Descricao"
+        FROM public."OrdemServicoServico" i JOIN public."Servico" s
+            ON s."IdAssistenciaTecnica"=i."IdAssistenciaTecnica" AND s."Id"=i."IdServico"
+        WHERE i."IdAssistenciaTecnica"=%s AND i."IdOrdemServico"=%s ORDER BY i."IdServico"''',(user['assistenciaId'],order_id))
+
+
+def normalize_services(c,user,data,previous):
+    items=data.get('Servicos',previous)
+    if not isinstance(items,list) or len(items)>100:
+        raise RuleError('Informe uma lista de até 100 serviços')
+    historical={item['IdServico']:item['ValorUnitario'] for item in previous}
+    result={}
+    for item in items:
+        if not isinstance(item,dict):
+            raise RuleError('Serviço inválido')
+        service_id=positive_id(item.get('IdServico'),'Serviço')
+        if service_id in result:
+            raise RuleError('Serviço duplicado na OS')
+        if service_id in historical:
+            result[service_id]=historical[service_id]
+        else:
+            service=one(c,'''SELECT "ValorUnitario" FROM public."Servico"
+                WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s AND "Ativo"''',(user['assistenciaId'],service_id))
+            if not service:
+                raise RuleError('Serviço inválido ou inativo')
+            result[service_id]=service['ValorUnitario']
+    return result
 
 
 def normalize_pieces(c, user, data, previous):
@@ -462,6 +500,9 @@ def save(user, resource, data, record_id=None, send_link=None, send_message=None
             if user['tipo'] == 'Tecnico':
                 data['IdResponsavel'] = user['id']
         if resource == 'os':
+            previous_services=order_services(c,user,record_id) if old else []
+            selected_services=normalize_services(c,user,data,previous_services)
+            data={**data,'ValorServico':amount(sum(selected_services.values(),Decimal('0')))}
             previous = order_pieces(c, user, record_id) if old else []
             pieces, prices = normalize_pieces(c, user, data, previous)
             data = {**data, 'IdPeca':next(iter(pieces), None)}
@@ -476,8 +517,9 @@ def save(user, resource, data, record_id=None, send_link=None, send_message=None
                 data['ValorPeca'] = amount(sum((pieces[piece_id] * price for piece_id, price in prices.items()), Decimal('0')))
         out = values(c, user, resource, data, old)
         if resource == 'os':
-            if payment and out['ValorMaoObra'] + out['ValorPeca'] != payment['Valor']:
-                raise RuleError(f'O total de peças e mão de obra deve ser igual ao valor já pago (R$ {payment["Valor"]:.2f})',409)
+            total=amount(order_total(out))
+            if payment and total != payment['Valor']:
+                raise RuleError(f'O total de peças, serviços e mão de obra deve ser igual ao valor já pago (R$ {payment["Valor"]:.2f})',409)
             historical_value = old and not previous and out['ValorPeca'] == old['ValorPeca']
             if not pieces and out['ValorPeca'] > 0 and not historical_value:
                 raise RuleError('Selecione uma peça antes de informar o valor das peças')
@@ -508,6 +550,11 @@ def save(user, resource, data, record_id=None, send_link=None, send_message=None
                 execute(c, '''INSERT INTO public."OrdemServicoPeca" ("IdAssistenciaTecnica","IdOrdemServico","IdPeca","Quantidade","ValorUnitario")
                     VALUES (%s,%s,%s,%s,%s)''', (user['assistenciaId'], row['Id'], piece_id, quantity, prices[piece_id]))
             row['Pecas'] = order_pieces(c, user, row['Id'])
+            execute(c,'''DELETE FROM public."OrdemServicoServico" WHERE "IdAssistenciaTecnica"=%s AND "IdOrdemServico"=%s''',(user['assistenciaId'],row['Id']))
+            for service_id,price in selected_services.items():
+                execute(c,'''INSERT INTO public."OrdemServicoServico" ("IdAssistenciaTecnica","IdOrdemServico","IdServico","ValorUnitario")
+                    VALUES (%s,%s,%s,%s)''',(user['assistenciaId'],row['Id'],service_id,price))
+            row['Servicos']=order_services(c,user,row['Id'])
         if resource == 'os' and old and old['Status'] != row['Status']:
             email = one(c, '''SELECT a."Email" FROM public."ClienteConta" a JOIN public."ClienteAssistencia" v ON v."IdConta"=a."Id"
                 WHERE v."IdAssistenciaTecnica"=%s AND v."Id"=%s''', (user['assistenciaId'], row['IdCliente']))['Email']
@@ -547,6 +594,11 @@ def deactivate(user, resource, record_id):
             WHERE o."IdAssistenciaTecnica"=%s AND i."IdPeca"=%s AND o."Ativo"
             AND o."Status" NOT IN ('Concluída','Cancelada','Paga') LIMIT 1''', (user['assistenciaId'], record_id)):
             raise RuleError('Peça vinculada a uma OS pendente', 409)
+        if resource == 'servicos' and one(c,'''SELECT o."Id" FROM public."OrdemServico" o
+            JOIN public."OrdemServicoServico" i ON i."IdAssistenciaTecnica"=o."IdAssistenciaTecnica" AND i."IdOrdemServico"=o."Id"
+            WHERE o."IdAssistenciaTecnica"=%s AND i."IdServico"=%s AND o."Ativo"
+                AND o."Status" NOT IN ('Concluída','Cancelada','Paga') LIMIT 1''',(user['assistenciaId'],record_id)):
+            raise RuleError('Serviço vinculado a uma OS pendente',409)
         table = RESOURCES[resource][0]
         execute(c, f'''UPDATE public."{table}" SET "Ativo"=FALSE WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], record_id))
     return {'mensagem': 'Registro desativado'}
@@ -565,7 +617,7 @@ def pay(user, order_id, data, send_message):
             raise RuleError('Pagamento permitido somente para OS ativa e concluída', 409)
         if payment_date < row['DataRecebimento']:
             raise RuleError('Pagamento não pode ser anterior ao recebimento')
-        total = row['ValorMaoObra'] + row['ValorPeca']
+        total = amount(order_total(row))
         one(c, '''INSERT INTO public."PagamentoOS" ("IdAssistenciaTecnica","IdOrdemServico","Data","Forma","Valor")
             VALUES (%s,%s,%s,%s,%s) RETURNING "Id"''', (user['assistenciaId'], order_id, payment_date, form, total))
         execute(c, '''INSERT INTO public."Lancamento" ("IdAssistenciaTecnica","Tipo","Nome","Valor","Data","IdOrdemServico")
@@ -586,7 +638,7 @@ def payment_reminder(user, client_id, data=None, send_message=None):
         client = record(c, user, 'clientes', client_id, lock=data is not None)
         if not client['Ativo']:
             raise RuleError('Cliente inativo não pode receber lembrete', 409)
-        orders = all_rows(c, '''SELECT o."Id", o."ValorMaoObra", o."ValorPeca", o."DataConclusao"
+        orders = all_rows(c, '''SELECT o."Id", o."ValorMaoObra", o."ValorPeca", o."ValorServico", o."DataConclusao"
             FROM public."OrdemServico" o WHERE o."IdAssistenciaTecnica"=%s AND o."IdCliente"=%s
                 AND o."Ativo" AND o."Status"='Concluída'
                 AND NOT EXISTS (SELECT 1 FROM public."PagamentoOS" p
@@ -603,13 +655,26 @@ def payment_reminder(user, client_id, data=None, send_message=None):
         ids = [positive_id(value) for value in ids]
         if sorted(ids) != [order['Id'] for order in orders]:
             raise RuleError('As OSs elegíveis mudaram. Reabra o lembrete para conferir antes de enviar.', 409)
-        total = sum((order['ValorMaoObra'] + order['ValorPeca'] for order in orders), Decimal('0'))
+        total = sum((order_total(order) for order in orders), Decimal('0'))
         currency = lambda value: f'R$ {value:,.2f}'.translate(str.maketrans(',.', '.,'))
-        lines = '\n'.join(f'OS #{order["Id"]}: {currency(order["ValorMaoObra"] + order["ValorPeca"])}' for order in orders)
+        lines = '\n'.join(f'OS #{order["Id"]}: {currency(order_total(order))}' for order in orders)
         send_message(email, 'Lembrete de pagamento — Ergon',
                      f'Olá, {client["Nome"]}.\nAs ordens de serviço abaixo estão concluídas e aguardando pagamento:\n'
                      f'{lines}\nTotal: {currency(total)}.\nAcesse a área do cliente ou entre em contato com a assistência para quitar o pagamento.')
     return {'mensagem': 'Lembrete enviado por email', 'quantidade': len(orders)}
+
+
+def request_revision(user):
+    authorize(user,'solicitacoes')
+    where,args=scope(user,'solicitacoes')
+    with transaction(read_only=True) as c:
+        # xmin muda em qualquer edição da linha; a revisão não expõe conteúdo.
+        return one(c,f'''SELECT md5(COALESCE(string_agg(r."Id"::text||':'||r.xmin::text||':'||
+                COALESCE(last.reply_id,0)::text,',' ORDER BY r."Id"),'')) AS versao
+            FROM public."Solicitacao" r LEFT JOIN LATERAL (
+                SELECT MAX(response."Id") AS reply_id FROM public."RespostaSolicitacao" response
+                WHERE response."IdAssistenciaTecnica"=r."IdAssistenciaTecnica" AND response."IdSolicitacao"=r."Id"
+            ) last ON TRUE WHERE {where}''',args)
 
 
 def reply(user, request_id, data):
@@ -669,6 +734,7 @@ def lookups(user):
             'clientes': '''SELECT v."Id",v."Nome",a."Email" FROM public."ClienteAssistencia" v JOIN public."ClienteConta" a ON a."Id"=v."IdConta" WHERE v."IdAssistenciaTecnica"=%s AND v."Ativo" ORDER BY v."Nome"''',
             'usuarios': '''SELECT "Id","Nome","Tipo" FROM public."GerenteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''',
             'pecas': '''SELECT "Id","Nome","Quantidade","ValorUnitario" FROM public."Peca" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''',
+            'servicos': '''SELECT "Id","Nome","Descricao","ValorUnitario" FROM public."Servico" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''',
         }
         if user['categoria'] == 'Premium' and user['tipo'] == 'Gerente':
             sources['fornecedores'] = '''SELECT "Id","Nome" FROM public."Fornecedor" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"'''

@@ -479,5 +479,12 @@ def tenant_reply(request_id):
     return tenant_services.reply(tenant_actor(), request_id, body()), 201
 
 
+@app.get('/api/operacao/solicitacoes/sincronizacao')
+def tenant_request_revision():
+    response=jsonify(tenant_services.request_revision(tenant_actor()))
+    response.headers['Cache-Control']='no-store'
+    return response
+
+
 if __name__ == '__main__':
     app.run(debug=os.environ.get('FLASK_DEBUG') == '1')

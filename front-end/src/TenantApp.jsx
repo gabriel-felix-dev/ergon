@@ -38,12 +38,15 @@ const piecesValue = (form, selected) => {
   if (selected?.Pecas?.some(p => p.ValorUnitario === null) && pieces.some(p => p.ValorUnitario == null || p.ValorUnitario === '')) return selected.ValorPeca
   return pieces.reduce((total,piece) => total + Math.round(pieceSubtotal(piece) * 100), 0) / 100
 }
+const servicesValue = form => (form.Servicos || []).reduce((total,item)=>total+Math.round(Number(item.ValorUnitario || 0)*100),0)/100
+const orderTotal = row => Number(row.ValorPeca || 0)+Number(row.ValorServico || 0)+Number(row.ValorMaoObra || 0)
 const labels = {
   inicio: 'Início', os: 'Ordens de serviço', clientes: 'Clientes', dispositivos: 'Dispositivos',
   solicitacoes: 'Solicitações', pecas: 'Peças', fornecedores: 'Fornecedores', receitas: 'Receitas',
   despesas: 'Despesas', dashboard: 'Dashboard', relatorios: 'Relatórios', usuarios: 'Usuários',
   assistencia: 'Minha assistência', perfil: 'Meu perfil', chat: 'Assistente',
   mensalidades: 'Mensalidades da assinatura',
+  servicos: 'Serviços',
 }
 const fieldLabels = {
   Nome: 'Nome', Email: 'Email', Celular: 'Celular', Telefone: 'Telefone', Tipo: 'Tipo', Cpf: 'CPF',
@@ -52,16 +55,19 @@ const fieldLabels = {
   IdDestinatario: 'Destinatário', Diagnostico: 'Diagnóstico', ValorMaoObra: 'Mão de obra (R$)', ValorPeca: 'Total das peças (R$)',
   DataRecebimento: 'Recebimento', DataPrevista: 'Previsão de conclusão', DataConclusao: 'Conclusão', Status: 'Status', Assunto: 'Assunto',
   Descricao: 'Descrição', DescricaoPeca: 'Peça necessária', Valor: 'Valor (R$)', Data: 'Data',
+  Servicos: 'Serviços', ValorServico: 'Total dos serviços (R$)',
   Logradouro: 'Logradouro', Numero: 'Número', Complemento: 'Complemento', Bairro: 'Bairro', Cep: 'CEP', Cidade: 'Cidade', Estado: 'Estado',
 }
 const fields = {
+  servicos: ['Nome','Descricao','ValorUnitario'],
   clientes: ['Nome','Celular','Email'], dispositivos: ['IdCliente','Marca','Modelo','Tipo'],
   usuarios: ['Nome','Email','Celular','Tipo','Cpf'], pecas: ['Nome','Marca','Modelo','ValorUnitario','Quantidade','IdFornecedor'],
   fornecedores: ['Nome','Email','Telefone'], receitas: ['Nome','Descricao','Valor','Data'], despesas: ['Nome','Descricao','Valor','Data'],
-  os: ['IdCliente','IdDispositivo','IdResponsavel','Diagnostico','Pecas','ValorPeca','ValorMaoObra','DataRecebimento','DataPrevista','Status'],
+  os: ['IdCliente','IdDispositivo','IdResponsavel','Diagnostico','Pecas','Servicos','ValorPeca','ValorServico','ValorMaoObra','DataRecebimento','DataPrevista','Status'],
   solicitacoes: ['Assunto','Descricao','DescricaoPeca','IdDestinatario','Status'],
 }
 const columns = {
+  servicos: ['Nome','Descricao','ValorUnitario'],
   clientes: ['Nome','Email','Celular'], usuarios: ['Nome','Email','Tipo'], dispositivos: ['Marca','Modelo','Tipo','IdCliente'],
   pecas: ['Nome','Marca','Modelo','Quantidade','ValorUnitario'], fornecedores: ['Nome','Email','Telefone'],
   receitas: ['Nome','Valor','Data'], despesas: ['Nome','Valor','Data'], os: ['Id','IdCliente','IdResponsavel','Status','DataPrevista','DataConclusao'],
@@ -84,7 +90,7 @@ function Field({ name, value, onChange, optional = false, label, disabled = fals
     const types = value && !DEVICE_TYPES.includes(value) ? [...DEVICE_TYPES, value] : DEVICE_TYPES
     return <Choice label={label || 'Tipo'} value={value} onChange={onChange} optional={optional} searchable={false} options={types.map(type => ({ value:type, label:type }))} />
   }
-  const type = name.includes('Email') ? 'email' : name.startsWith('Data') || name === 'Data' ? 'date' : ['Quantidade','Valor','ValorMaoObra','ValorPeca','ValorUnitario'].includes(name) ? 'number' : 'text'
+  const type = name.includes('Email') ? 'email' : name.startsWith('Data') || name === 'Data' ? 'date' : ['Quantidade','Valor','ValorMaoObra','ValorPeca','ValorUnitario','ValorServico'].includes(name) ? 'number' : 'text'
   return <label className="field"><span>{label || fieldLabels[name] || name}</span>
     {['Diagnostico','Descricao','DescricaoPeca'].includes(name)
       ? <textarea aria-label={label || fieldLabels[name] || name} value={value ?? ''} onChange={e => onChange(e.target.value)} required={!optional} maxLength={4000} />
@@ -104,7 +110,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
   const manager = user.tipo === 'Gerente'
   const client = user.tipo === 'Cliente'
   const premium = user.categoria === 'Premium'
-  const nav = client ? ['inicio','os','dispositivos'] : ['inicio','os','solicitacoes', ...(manager ? ['clientes'] : []), 'pecas', ...(manager && premium ? ['receitas','despesas','dashboard'] : []), ...(premium ? ['relatorios','chat'] : [])]
+  const nav = client ? ['inicio','os','dispositivos'] : ['inicio','os','solicitacoes', ...(manager ? ['clientes'] : []), 'pecas','servicos', ...(manager && premium ? ['receitas','despesas','dashboard'] : []), ...(premium ? ['relatorios','chat'] : [])]
   const [view, setView] = useState('inicio')
   const navigationFilters = useRef({})
   const [rows, setRows] = useState([])
@@ -238,7 +244,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
 
   useEffect(() => {
     let current = true
-    if (['os','solicitacoes','pecas','dispositivos','relatorios'].includes(view)) {
+    if (['os','solicitacoes','pecas','servicos','dispositivos','relatorios'].includes(view)) {
       const cached = cache.peek('/opcoes')
       if (cached) setOptions(cached)
       cache.read('/opcoes', () => request('/opcoes'), 60_000).then(result => {
@@ -314,6 +320,15 @@ export default function TenantApp({ session, onLogout, onSession }) {
     {renderField('Descricao')}
   </div>
   const renderField = key => {
+    if (key === 'Servicos') return <div className="order-services" key={key}><h3>Serviços prestados</h3>{(form.Servicos || []).map((service,index)=><div className="order-service" key={index}>
+      <Choice label={`Serviço ${index+1}`} value={service.IdServico} options={[
+        ...(options.servicos || []).map(item=>({value:item.Id,label:item.Nome})),
+        ...(!options.servicos?.some(item=>String(item.Id)===String(service.IdServico)) && service.IdServico ? [{value:service.IdServico,label:service.Nome || `Serviço #${service.IdServico}`}]:[]),
+      ].filter(item=>String(item.value)===String(service.IdServico) || !form.Servicos.some(other=>String(other.IdServico)===String(item.value)))} onChange={value=>setForm(old=>({...old,Servicos:old.Servicos.map((item,i)=>i===index ? {...item,IdServico:value,ValorUnitario:selected?.Servicos?.find(original=>String(original.IdServico)===String(value))?.ValorUnitario ?? options.servicos?.find(catalog=>String(catalog.Id)===String(value))?.ValorUnitario ?? ''}:item)}))} />
+      <label className="field"><span>Preço (R$)</span><input aria-label={`Preço do serviço ${index+1} (R$)`} type="number" step="0.01" readOnly value={service.ValorUnitario === '' || service.ValorUnitario == null ? '':Number(service.ValorUnitario).toFixed(2)} /></label><button type="button" className="button secondary" aria-label={`Remover serviço ${index+1}`} onClick={()=>change('Servicos',form.Servicos.filter((_,i)=>i!==index))}>Remover</button>
+    </div>)}<div className="order-piece-actions"><button type="button" className="button secondary" onClick={()=>change('Servicos',[...(form.Servicos || []),{IdServico:'',ValorUnitario:''}])}>Adicionar serviço</button></div></div>
+    if (view === 'os' && key === 'ValorServico') return <label className="field" key={key}><span>{fieldLabels[key]}</span><input aria-label={fieldLabels[key]} type="number" step="0.01" readOnly value={servicesValue(form).toFixed(2)} /></label>
+    if (view === 'servicos' && key === 'ValorUnitario') return <Field key={key} name={key} label="Preço (R$)" value={form[key]} onChange={value=>change(key,value)} />
     if (key === 'Pecas') return <div className="order-pieces" key={key}><h3>Peças utilizadas</h3>{(form.Pecas || []).map((piece,index) => <div className="order-piece" key={index}>
       <Choice label={`Peça ${index + 1}`} value={piece.IdPeca} options={[
         ...(options.pecas || []).map(p => ({value:p.Id,label:`${p.Nome} · ${p.Quantidade} em estoque${p.ValorUnitario == null ? ' · preço não cadastrado':''}`})),
@@ -355,10 +370,13 @@ export default function TenantApp({ session, onLogout, onSession }) {
     </section>
     <section className="order-form-section">
       {renderField('Pecas')}
-      <div className="form-grid">{['ValorPeca','ValorMaoObra'].map(renderField)}</div>
-      {paidOrder && <><div className="form-grid"><label className="field"><span>Valor pago (R$)</span><input aria-label="Valor pago (R$)" type="number" step="0.01" readOnly value={selected.Pagamento?.Valor ?? ''} /></label><label className="field"><span>Total atual (R$)</span><input aria-label="Total atual (R$)" type="number" step="0.01" readOnly value={(currentOrderCents/100).toFixed(2)} /></label></div><p className={`helper ${paidAmountsMatch ? '':'paid-order-mismatch'}`} role="status">{paidAmountsMatch ? 'O total confere com o valor já pago.':`O total de peças e mão de obra deve ser igual ao valor já pago: ${money(selected.Pagamento?.Valor)}.`}</p></>}
       {selected?.Pecas?.some(piece => piece.ValorUnitario === null) && <p className="helper">Os preços unitários antigos não foram registrados. O total anterior de {money(selected.ValorPeca)} será mantido. Ao alterar peças ou quantidades, os preços pendentes serão preenchidos pelo cadastro das peças.</p>}
       {selected && !selected.Pecas?.length && Number(selected.ValorPeca) > 0 && <p className="helper">Total anterior: {money(selected.ValorPeca)}. Ao adicionar peças, inclua todos os itens cobrados: o total será substituído pela soma dos seus preços e quantidades.</p>}
+    </section>
+    <section className="order-form-section">{renderField('Servicos')}</section>
+    <section className="order-form-section"><h3>Valores da OS</h3><div className="form-grid order-values">{['ValorPeca','ValorServico','ValorMaoObra'].map(renderField)}</div>
+      {paidOrder && <><div className="form-grid"><label className="field"><span>Valor pago (R$)</span><input aria-label="Valor pago (R$)" type="number" step="0.01" readOnly value={selected.Pagamento?.Valor ?? ''} /></label><label className="field"><span>Total atual (R$)</span><input aria-label="Total atual (R$)" type="number" step="0.01" readOnly value={(currentOrderCents/100).toFixed(2)} /></label></div><p className={`helper ${paidAmountsMatch ? '':'paid-order-mismatch'}`} role="status">{paidAmountsMatch ? 'O total confere com o valor já pago.':`O total de peças, serviços e mão de obra deve ser igual ao valor já pago: ${money(selected.Pagamento?.Valor)}.`}</p></>}
+      {!paidOrder && <label className="field"><span>Total da OS (R$)</span><input aria-label="Total da OS (R$)" type="number" step="0.01" readOnly value={(currentOrderCents/100).toFixed(2)} /></label>}
     </section>
     <section className="order-form-section">
       <h3>Prazos</h3>
@@ -366,7 +384,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
     </section>
   </div>
   const openNew = () => {
-    openModal('edit',null,{ Status:'Em aberto', ValorMaoObra:'', ValorPeca:'', ValorUnitario:'', Pecas:[], Quantidade:'0', Data:today(), DataRecebimento:today(), DataPrevista:today(), IdCliente: client ? options.clientes?.[0]?.Id : '', IdResponsavel: manager && options.usuarios?.length === 1 ? user.id : '' })
+    openModal('edit',null,{ Status:'Em aberto', ValorMaoObra:'', ValorPeca:'', ValorUnitario:'', Pecas:[], Servicos:[], Quantidade:'0', Data:today(), DataRecebimento:today(), DataPrevista:today(), IdCliente: client ? options.clientes?.[0]?.Id : '', IdResponsavel: manager && options.usuarios?.length === 1 ? user.id : '' })
   }
   useEffect(() => {
     if (view === 'solicitacoes' && requestShortcut === 'create' && !busy) {
@@ -385,6 +403,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
     const payload = { ...form }
     if (view === 'os') {
       payload.ValorPeca = piecesValue(form,selected)
+      payload.Servicos = (form.Servicos || []).map(({IdServico})=>({IdServico}))
       payload.Pecas = (form.Pecas || []).map(({IdPeca,Quantidade}) => ({IdPeca,Quantidade}))
     }
     if (view === 'solicitacoes' && !selected) delete payload.Status
@@ -469,14 +488,9 @@ export default function TenantApp({ session, onLogout, onSession }) {
     const detail = await run(() => request(`/solicitacoes/${row.Id}`))
     if (detail) openModal('replies',detail,{Status:detail.Status})
   }
-  const refreshReplies = async () => {
+  const changeRequestStatus = async value => {
     const ticket = modalState.ticket(), id = selected.Id
-    const detail = await run(() => request(`/solicitacoes/${id}`))
-    if (detail && modalState.ticket() === ticket) { setSelected(detail); change('Status',detail.Status) }
-  }
-  const changeRequestStatus = async () => {
-    const ticket = modalState.ticket(), id = selected.Id
-    const detail = await run(() => request(`/solicitacoes/${id}`, {method:'PUT',data:{Status:form.Status}}), 'Status da solicitação atualizado.')
+    const detail = await run(() => request(`/solicitacoes/${id}`, {method:'PUT',data:{Status:value}}), 'Status da solicitação atualizado.')
     if (detail) {
       refresh()
       if (modalState.ticket() === ticket) { setSelected(old => ({...old,...detail})); change('Status',detail.Status) }
@@ -518,13 +532,13 @@ export default function TenantApp({ session, onLogout, onSession }) {
     return source ? options[source]?.find(o => o.Id === value)?.Nome || (value ? `#${value}` : 'Gerentes') : key.startsWith('Valor') ? (value == null ? 'Não informado':money(value)) : String(value ?? '—')
   }
   const paidOrder = view === 'os' && selected?.Status === 'Paga'
-  const currentOrderCents = Math.round(Number(piecesValue(form,selected) || 0)*100) + Math.round(Number(form.ValorMaoObra || 0)*100)
+  const currentOrderCents = Math.round(Number(piecesValue(form,selected) || 0)*100) + Math.round(Number(form.ValorMaoObra || 0)*100) + Math.round(servicesValue(form)*100)
   const paidAmountsMatch = !paidOrder || Boolean(selected.Pagamento && currentOrderCents === Math.round(Number(selected.Pagamento.Valor)*100))
-  const editable = selected?.Ativo !== false && !(view === 'os' && (client || paidOrder && !manager)) && !(view === 'solicitacoes' && selected && !manager && selected.IdAutor !== user.id) && !(view === 'receitas' && selected?.IdOrdemServico)
+  const editable = selected?.Ativo !== false && !(view === 'os' && (client || paidOrder && !manager)) && !(view === 'solicitacoes' && selected && !manager && selected.IdAutor !== user.id) && !(view === 'receitas' && selected?.IdOrdemServico) && !(view === 'servicos' && !manager)
   const canChangeRequestStatus = selected?.Ativo && (manager || selected?.IdAutor === user.id)
   const statusTotal = Object.values(summary?.porStatus || {}).reduce((total,value) => total + Number(value),0)
   const canReply = selected?.Ativo && !['Concluída','Cancelada'].includes(selected.Status)
-  const canCreate = view !== 'usuarios' && !(client && view === 'os') && !(view === 'pecas' && !manager)
+  const canCreate = view !== 'usuarios' && !(client && view === 'os') && !(['pecas','servicos'].includes(view) && !manager)
   const filtered = rows
   const workloadTotal = (summary?.porResponsavel || []).reduce((total,row) => total + Number(row.Quantidade),0)
   const movePeriod = direction => {
@@ -535,6 +549,53 @@ export default function TenantApp({ session, onLogout, onSession }) {
   }
   const periodControl = <label className="field period-field"><span>Período</span><input type="month" required value={period} onChange={e => { if (e.target.value) filterChange(setPeriod,e.target.value) }} /></label>
   const periodNavigator = <div className="period-navigation"><button type="button" className="button secondary icon-action" aria-label="Mês anterior" disabled={period === '2000-01'} onClick={() => movePeriod(-1)}><NavIcon name="previous" /></button>{periodControl}<button type="button" className="button secondary icon-action" aria-label="Próximo mês" disabled={period === '9999-12'} onClick={() => movePeriod(1)}><NavIcon name="next" /></button></div>
+  const liveRequests = useRef(null)
+  liveRequests.current = {view,modal,busy,id:selected?.Id,ticket:modalState.ticket(),path:tenantPath(view,{active,status,employee,roleFilter,period,page,searchTerm})}
+  useEffect(() => {
+    if (client) return
+    let stopped=false,running=false,timer,controller,seen=null,delay=1500
+    const schedule = () => { if (!stopped) timer=setTimeout(sync,delay) }
+    const sync = async () => {
+      if (stopped || running) return
+      const state=liveRequests.current
+      if (document.hidden || state.busy || !['inicio','solicitacoes'].includes(state.view)) { schedule(); return }
+      running=true;controller=new AbortController()
+      try {
+        const revision=await request('/solicitacoes/sincronizacao',{signal:controller.signal})
+        if (stopped) return
+        if (revision.versao !== seen) {
+          if (liveRequests.current.busy) return
+          const target=liveRequests.current
+          if (!['inicio','solicitacoes'].includes(target.view)) return
+          cache.invalidate()
+          const tasks=[cache.read(target.path,()=>request(target.path,{signal:controller.signal}))]
+          if (target.modal === 'replies') tasks.push(request(`/solicitacoes/${target.id}`,{signal:controller.signal}))
+          const results=await Promise.allSettled(tasks)
+          if (stopped || liveRequests.current.busy || liveRequests.current.path !== target.path) return
+          if (results[0].status === 'rejected') throw results[0].reason
+          if (target.view === 'inicio') setSummary(results[0].value)
+          else { setRows(results[0].value.itens);setTotal(results[0].value.total) }
+          if (results[1] && modalState.ticket() === target.ticket) {
+            if (results[1].status === 'fulfilled') setSelected(results[1].value)
+            else if (/não encontrad|não permitido|restrito/.test(results[1].reason?.message || '')) {
+              closeModal(target.ticket);setNotice('Esta solicitação não está mais disponível para consulta.')
+            } else throw results[1].reason
+          }
+          seen=revision.versao
+        }
+        delay=1500
+      } catch (error) {
+        if (!stopped && /Sessão inválida|não autenticado/.test(error.message)) onSession(null)
+        delay=Math.min(delay*2,30000)
+      } finally { running=false;schedule() }
+    }
+    const resume = () => { clearTimeout(timer);if (!running) sync() }
+    document.addEventListener('visibilitychange',resume)
+    window.addEventListener('focus',resume)
+    window.addEventListener('online',resume)
+    sync()
+    return () => { stopped=true;clearTimeout(timer);controller?.abort();document.removeEventListener('visibilitychange',resume);window.removeEventListener('focus',resume);window.removeEventListener('online',resume) }
+  }, [cache,client])
 
   return <div className="app-shell tenant-shell">
     <aside className="sidebar"><button className="brand brand-button" onClick={() => go('inicio')}><span className="brand-symbol">E</span><span>ergon<span className="brand-dot">.</span></span></button><nav aria-label="Navegação da assistência">{nav.map(key => <button key={key} className={`nav-item ${view === key ? 'active':''}`} onPointerEnter={() => warm(key)} onFocus={() => warm(key)} onClick={() => go(key)}><span className="nav-icon"><NavIcon name={key} /></span>{labels[key]}</button>)}</nav><div className="sidebar-spacer" /><div className="sidebar-foot"><div><strong>{user.assistencia}</strong><small>{premium ? 'Premium':'Básico'} · {user.tipo === 'Tecnico' ? 'Técnico':user.tipo}</small></div></div></aside>
@@ -579,9 +640,10 @@ export default function TenantApp({ session, onLogout, onSession }) {
       aria-modal={!auxModal} aria-hidden={auxModal ? true : undefined} inert={auxModal ? true : undefined}
       label={modal === 'reminder' ? 'Enviar lembrete de pagamento':modal === 'subscription-pay' ? 'Registrar pagamento de mensalidade':modal === 'replies' ? 'Respostas da solicitação':modal === 'attendance' ? 'Dados do atendimento':modal === 'pay' ? 'Registrar pagamento':modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} de ${labels[view]}`:'Confirmar operação'}
       title={modal === 'reminder' ? `Lembrete · ${selected.cliente.Nome}`:modal === 'subscription-pay' ? 'Pagamento da mensalidade':modal === 'replies' ? `Respostas · ${selected.Assunto}`:modal === 'attendance' ? `Atendimento da OS #${selected.Id}`:modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} · ${labels[view]}`:modal === 'pay' ? `Pagamento da OS #${selected.Id}`:modal === 'invite' ? 'Convidar usuário':modal === 'delete-profile' ? 'Desativar perfil':'Desativar registro'}
+      titleActions={modal === 'replies' && (canChangeRequestStatus ? <select className="request-inline-status" aria-label="Status da solicitação" value={selected.Status} disabled={busy} onChange={event => changeRequestStatus(event.target.value)}>{REQUEST_STATUS.map(value => <option key={value} value={value}>{value}</option>)}</select> : <span className="badge muted">{selected.Status}</span>)}
       onClose={() => closeModal()} onOutside={suspendModal} onSubmit={({edit:save,invite,pay,reminder:sendReminder,'subscription-pay':paySubscription,replies:canReply ? event => { event.preventDefault(); doReply() }:undefined})[modal]}
       actions={<>
-        {modal === 'edit' && <>{selected && editable && !(view === 'pecas' && !manager) && <button type="button" className="button danger-ghost" onClick={confirmDelete}>Desativar</button>}<button type="button" className="button secondary" onClick={() => closeModal()}>{editable ? 'Cancelar':'Fechar'}</button>{editable && <button className="button primary" disabled={busy || paidOrder && !paidAmountsMatch}>{selected ? 'Salvar alterações':view === 'os' ? 'Gerar OS':'Cadastrar'}</button>}</>}
+        {modal === 'edit' && <>{selected && editable && !(['pecas','servicos'].includes(view) && !manager) && <button type="button" className="button danger-ghost" onClick={confirmDelete}>Desativar</button>}<button type="button" className="button secondary" onClick={() => closeModal()}>{editable ? 'Cancelar':'Fechar'}</button>{editable && <button className="button primary" disabled={busy || paidOrder && !paidAmountsMatch}>{selected ? 'Salvar alterações':view === 'os' ? 'Gerar OS':'Cadastrar'}</button>}</>}
         {modal === 'replies' && <div className="request-composer">{canReply && <label className="field"><span>Sua resposta</span><textarea aria-label="Sua resposta" value={reply} onChange={event => setReply(event.target.value)} maxLength={4000} required disabled={busy} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (canReply && !busy && reply.trim()) doReply() } }} placeholder="Escreva uma resposta… (Enter envia; Shift+Enter quebra a linha)" /></label>}<div className="request-compose-actions"><button type="button" className="button secondary" onClick={() => closeModal()}>Fechar</button>{canReply && <button className="button primary" disabled={busy || !reply.trim()}>Responder</button>}</div></div>}
         {modal === 'reminder' && <><button type="button" className="button secondary" onClick={() => closeModal()}>Cancelar</button><button className="button primary" disabled={busy}>Enviar lembrete</button></>}
         {modal === 'subscription-pay' && <><button type="button" className="button secondary" onClick={() => closeModal()}>Cancelar</button><button className="button primary" disabled={busy}>Registrar pagamento</button></>}
@@ -595,24 +657,22 @@ export default function TenantApp({ session, onLogout, onSession }) {
       {error && <div className="alert error" role="alert">{error}</div>}
       {modal === 'edit' && <>
         <fieldset disabled={busy || !editable} className="tenant-fieldset">
-        {view === 'os' ? renderOrderForm() : view === 'solicitacoes' ? renderRequestForm(form,change) : ['receitas','despesas'].includes(view) ? renderFinancialForm() : <div className={`form-grid ${view === 'dispositivos' ? 'device-form':''}`}>{fields[view]?.map(renderField)}{view === 'clientes' && selected && <p className="helper">A troca do email exige confirmação pelo link enviado ao novo endereço. O cadastro atual será mantido até a confirmação.</p>}{view === 'clientes' && !selected && <Field name="ConfirmacaoEmail" label="Confirme o email" value={form.ConfirmacaoEmail} onChange={v => change('ConfirmacaoEmail',v)} />}</div>}
+        {view === 'os' ? renderOrderForm() : view === 'solicitacoes' ? renderRequestForm(form,change) : view === 'servicos' ? <div className="financial-form"><div className="form-grid">{['Nome','ValorUnitario'].map(renderField)}</div>{renderField('Descricao')}</div> : ['receitas','despesas'].includes(view) ? renderFinancialForm() : <div className={`form-grid ${view === 'dispositivos' ? 'device-form':''}`}>{fields[view]?.map(renderField)}{view === 'clientes' && selected && <p className="helper">A troca do email exige confirmação pelo link enviado ao novo endereço. O cadastro atual será mantido até a confirmação.</p>}{view === 'clientes' && !selected && <Field name="ConfirmacaoEmail" label="Confirme o email" value={form.ConfirmacaoEmail} onChange={v => change('ConfirmacaoEmail',v)} />}</div>}
         </fieldset>
 
       </>}
       {modal === 'replies' && <>
-        <div className="request-conversation-head"><div><strong>{selected.Assunto}</strong><span className="badge muted">{selected.Status}</span></div><button type="button" className="button secondary" disabled={busy} onClick={refreshReplies}>Atualizar respostas</button></div>
-        {canChangeRequestStatus && <div className="request-status-controls"><Choice label="Status da solicitação" value={form.Status} onChange={value => change('Status',value)} searchable={false} options={REQUEST_STATUS.map(value => ({value,label:value}))} /><button type="button" className="button secondary" disabled={busy || !form.Status || form.Status === selected.Status} onClick={changeRequestStatus}>Salvar status</button></div>}
         <ol className="request-thread" role="log" aria-label="Histórico de respostas" aria-live="polite">{selected.Respostas?.map(message => <li key={message.Id} className={`request-message ${message.IdAutor === user.id ? 'own':''}`}><strong>{message.Autor}{message.IdAutor === user.id ? ' (você)':''}</strong><p>{message.Mensagem}</p><time>{messageDate(message.CriadoEm)}</time></li>)}</ol>
         {!selected.Respostas?.length && <p className="request-empty">Nenhuma resposta ainda.{canReply ? ' Envie uma mensagem para iniciar a conversa.':''}</p>}
         {!canReply && <p className="helper">Esta solicitação está encerrada. O histórico permanece disponível para consulta.</p>}
         <div ref={replyEnd} />
       </>}
-      {modal === 'reminder' && <><p>Será enviado um único email para <strong>{selected.cliente.Email}</strong> com todas as OSs abaixo, concluídas e aguardando pagamento.</p><ul>{selected.ordens.map(order => <li key={order.Id}>OS #{order.Id} · {money(Number(order.ValorMaoObra) + Number(order.ValorPeca))}</li>)}</ul><p>Total: <strong>{money(selected.ordens.reduce((total,order) => total + Number(order.ValorMaoObra) + Number(order.ValorPeca),0))}</strong></p><p>Se a lista mudar antes do envio, reabra este lembrete para conferir as OSs atualizadas.</p></>}
+      {modal === 'reminder' && <><p>Será enviado um único email para <strong>{selected.cliente.Email}</strong> com todas as OSs abaixo, concluídas e aguardando pagamento.</p><ul>{selected.ordens.map(order => <li key={order.Id}>OS #{order.Id} · {money(orderTotal(order))}</li>)}</ul><p>Total: <strong>{money(selected.ordens.reduce((total,order) => total + orderTotal(order),0))}</strong></p><p>Se a lista mudar antes do envio, reabra este lembrete para conferir as OSs atualizadas.</p></>}
       {modal === 'subscription-pay' && <><p>Competência: {String(selected.Mes).padStart(2,'0')}/{selected.Ano} · Valor: <strong>{money(selected.Valor)}</strong></p><p>Registre o pagamento após quitar esta mensalidade. A baixa será compartilhada com a administração.</p><Field name="DataPagamento" label="Data do pagamento" value={form.dataPagamento} onChange={value => change('dataPagamento',value)} /></>}
-      {modal === 'attendance' && <div className="tenant-order-info"><h3>Dados do atendimento</h3><p>Cliente: {selected.Cliente?.Nome}</p><p>Celular: {selected.Cliente?.Celular}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Status: {statusLabel(selected.Status)}</p><p>Conclusão: {dateLabel(selected.DataConclusao)}</p><p>Diagnóstico: {selected.Diagnostico}</p><h3>Peças utilizadas</h3>{selected.Pecas?.length ? <ul>{selected.Pecas.map(p => <li key={p.IdPeca}>{p.Nome} · {p.Quantidade} unidade(s){p.ValorUnitario != null && <> · {money(p.ValorUnitario)} por unidade · Subtotal: {money(p.Subtotal)}</>}</li>)}</ul> : <p>Nenhuma peça utilizada.</p>}<p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)}</p><p>Total: <strong>{money(Number(selected.ValorMaoObra) + Number(selected.ValorPeca))}</strong></p>{selected.Pagamento && <p>Pago em {dateLabel(selected.Pagamento.Data)} por {selected.Pagamento.Forma} · {money(selected.Pagamento.Valor)}</p>}</div>}
+      {modal === 'attendance' && <div className="tenant-order-info"><h3>Dados do atendimento</h3><p>Cliente: {selected.Cliente?.Nome}</p><p>Celular: {selected.Cliente?.Celular}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Status: {statusLabel(selected.Status)}</p><p>Conclusão: {dateLabel(selected.DataConclusao)}</p><p>Diagnóstico: {selected.Diagnostico}</p><h3>Peças utilizadas</h3>{selected.Pecas?.length ? <ul>{selected.Pecas.map(p => <li key={p.IdPeca}>{p.Nome} · {p.Quantidade} unidade(s){p.ValorUnitario != null && <> · {money(p.ValorUnitario)} por unidade · Subtotal: {money(p.Subtotal)}</>}</li>)}</ul> : <p>Nenhuma peça utilizada.</p>}<h3>Serviços prestados</h3>{selected.Servicos?.length ? <ul>{selected.Servicos.map(service=><li key={service.IdServico}>{service.Nome} · {money(service.ValorUnitario)}</li>)}</ul> : <p>Nenhum serviço adicionado.</p>}<p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)} · Serviços: {money(selected.ValorServico)}</p><p>Total: <strong>{money(orderTotal(selected))}</strong></p>{selected.Pagamento && <p>Pago em {dateLabel(selected.Pagamento.Data)} por {selected.Pagamento.Forma} · {money(selected.Pagamento.Valor)}</p>}</div>}
       {modal === 'invite' && <><Field name="Email" value={form.email} onChange={v => change('email',v)} /><Choice label="Tipo de usuário" value={form.tipo} onChange={v => change('tipo',v)} options={[{value:'Gerente',label:'Gerente'},{value:'Tecnico',label:'Técnico'}]} /></>}
       {modal === 'delete' && <p>Confirma a desativação deste registro? O histórico será preservado.</p>}
-      {modal === 'pay' && <><p>Cliente: {selected.Cliente?.Nome}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Diagnóstico: {selected.Diagnostico}</p><p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)}</p><p>Valor total: <strong>{money(Number(selected.ValorMaoObra)+Number(selected.ValorPeca))}</strong></p><Field name="Data" value={form.data} onChange={v => change('data',v)} /><Choice label="Forma de pagamento" value={form.forma} onChange={v => change('forma',v)} options={['Pix','Dinheiro','Cartão de crédito','Cartão de débito','Transferência'].map(value => ({value,label:value}))} /></>}
+      {modal === 'pay' && <><p>Cliente: {selected.Cliente?.Nome}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Diagnóstico: {selected.Diagnostico}</p><p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)} · Serviços: {money(selected.ValorServico)}</p><p>Valor total: <strong>{money(orderTotal(selected))}</strong></p><Field name="Data" value={form.data} onChange={v => change('data',v)} /><Choice label="Forma de pagamento" value={form.forma} onChange={v => change('forma',v)} options={['Pix','Dinheiro','Cartão de crédito','Cartão de débito','Transferência'].map(value => ({value,label:value}))} /></>}
       {modal === 'delete-profile' && <><p>Informe sua senha para desativar seu vínculo com esta assistência.</p><label className="field"><span>Senha atual</span><input type="password" value={profilePassword} onChange={e => setProfilePassword(e.target.value)} /></label></>}
     </Modal>}
     {auxModal && <Modal className="tenant-modal" label={auxModal === 'solicitacoes' ? 'Solicitar peça':'Cadastrar fornecedor'}

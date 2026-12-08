@@ -17,6 +17,7 @@ const paths = {
   relatorios: 'M14 3H5v18h14v-8M14 3v5h5M9 16l1-4 8-8 3 3-8 8-4 1Z',
   os: 'M14 3H5v18h14V8l-5-5ZM14 3v5h5M8 12h8M8 16h5',
   pecas: 'M3 7l9-4 9 4v10l-9 4-9-4V7ZM3 7l9 4 9-4M12 11v10',
+  servicos: 'M14 6a4 4 0 0 0-5 5l-6 6a2 2 0 0 0 4 4l6-6a4 4 0 0 0 5-5l-3 3-3-3 3-3Z',
   solicitacoes: 'M21 11a8 8 0 0 1-8 8H7l-4 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v4ZM7 8h10M7 12h7',
   chat: 'M4 4h16v13H9l-5 4V4ZM8 9h.01M12 9h.01M16 9h.01',
   dispositivos: 'M4 3h16v14H4zM8 21h8M12 17v4',

@@ -19,6 +19,10 @@
 .order-form .paid-order-mismatch { color:#b33d36 }
 .order-piece-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
 .order-pieces { display:flex; flex-direction:column; gap:16px }
+.order-services { display:flex; flex-direction:column; gap:16px }
+.order-service { display:grid; grid-template-columns:minmax(0,1fr) 150px auto; align-items:end; gap:12px; padding:14px; border:1px solid #e6edf1; border-radius:10px }
+.order-service .field { margin:0 }
+.order-form .order-values { grid-template-columns:repeat(3,minmax(0,1fr)) }
 .order-pieces { grid-column:1 / -1; min-width:0 }
 .order-piece { display:grid; grid-template-columns:minmax(0,2fr) minmax(90px,.65fr) minmax(130px,.9fr) auto; gap:12px; align-items:end; padding:14px; border:1px solid #e6edf1; border-radius:10px }
 .order-piece-subtotal { grid-column:1 / -1; margin:0; font-size:.85rem; color:#617789 }
@@ -32,8 +36,6 @@
 .tenant-status-total > strong:last-child { grid-column:3 }
 .tenant-status-row > strong:last-child { text-align:right }
 .tenant-filters .period-navigation { margin:0; gap:8px }
-.request-status-controls { display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; margin-bottom:20px }
-.request-status-controls .field { margin:0; flex:1; min-width:180px }
 .request-form { display:flex; flex-direction:column; gap:20px }
 .request-form .field { margin:0 }
 .financial-form { display:flex; flex-direction:column; gap:20px }
@@ -95,11 +97,10 @@
 .request-list-subject { display:flex; gap:10px; align-items:center }
 .request-meta { align-items:start; gap:16px 14px }
 .request-meta.single { grid-template-columns:1fr }
+.request-inline-status { border:1px solid #dfe7ec; border-radius:8px; background:#f7faf9; color:#385063; padding:6px 10px; min-height:34px; max-width:200px; font:inherit; font-size:.8rem }
+.request-inline-status:focus { outline:0; border-color:#22b7ab; box-shadow:0 0 0 3px #22b7ab1f }
 .request-replies-modal { height:min(760px,calc(100dvh - 2 * var(--modal-gutter,24px))) }
 .request-replies-modal .modal-layout,.request-replies-modal .modal-body { flex:1 }
-.request-conversation-head { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:24px }
-.request-conversation-head > div { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-width:0; overflow-wrap:anywhere }
-.request-conversation-head > button { flex-shrink:0 }
 .request-thread { display:flex; flex-direction:column; gap:16px; list-style:none; padding:0; margin:0 }
 .request-message { align-self:flex-start; max-width:85%; padding:14px 18px; background:#f3f6f9; border:1px solid #e5ecf1; border-radius:16px 16px 16px 4px; overflow-wrap:anywhere }
 .request-message.own { align-self:flex-end; background:#e0f6f1; border-color:#c4eae1; border-radius:16px 16px 4px 16px }
@@ -126,9 +127,11 @@
 .tenant-pagination { display:flex; align-items:center; justify-content:flex-end; gap:16px; margin-top:20px; flex-wrap:wrap }
 .tenant-pagination span { font-size:.85rem; color:#3d5163 }
 @media(max-width:760px) {
+  .order-form .order-values { grid-template-columns:1fr }
+  .order-service { grid-template-columns:minmax(0,1fr) auto }
+  .order-service > .field:first-child { grid-column:1 / -1 }
   .home-panels { grid-template-columns:1fr }
   .tenant-dashboard .metrics { grid-template-columns:1fr }
-  .request-conversation-head { align-items:flex-start; flex-direction:column; gap:12px }
   .request-message { max-width:95%; padding:12px 14px }
   .order-form .order-dates { grid-template-columns:1fr }
   .order-piece { grid-template-columns:minmax(0,1fr) minmax(90px,1fr) }

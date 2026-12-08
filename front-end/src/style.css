@@ -667,6 +667,8 @@ a {
 }
 
 .row-actions { display:flex; gap:8px; align-items:center }
+.modal-title { display:flex; flex:1; align-items:center; flex-wrap:wrap; gap:12px; min-width:0 }
+.modal-title h2 { min-width:0; overflow-wrap:anywhere }
 .icon-action { display:inline-flex; align-items:center; justify-content:center; padding:9px; min-width:40px; min-height:40px }
 .icon-action svg { display:block; flex-shrink:0 }
 .icon-action:disabled { opacity:.4; cursor:not-allowed }

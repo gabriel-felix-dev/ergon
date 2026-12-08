@@ -1,4 +1,4 @@
-const lists = new Set(['clientes','dispositivos','usuarios','pecas','fornecedores','receitas','despesas','os','solicitacoes'])
+const lists = new Set(['clientes','dispositivos','usuarios','pecas','servicos','fornecedores','receitas','despesas','os','solicitacoes'])
 
 export function tenantPath(view, { active = 'ativos', status = 'todos', roleFilter = 'todos', employee = '', period, page = 1, searchTerm = '' } = {}) {
   if (['perfil','assistencia'].includes(view)) return `/${view}`

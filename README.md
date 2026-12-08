@@ -74,7 +74,7 @@ O Worker inclui um Cron Trigger diário às 12h UTC (9h de Brasília), que gera 
 
 ## Verificação
 
-Para a integração administrativa, use um banco descartável chamado `ergon_admin_test`; para a operação, use um PostgreSQL **local** chamado `ergon_tenant_test`. Aplique o esquema base e as migrações 001, 002, 003, 004 e 005 em ambos. O teste operacional recusa hosts remotos. Os testes limpam as tabelas dos bancos de teste:
+Para a integração administrativa, use um banco descartável chamado `ergon_admin_test`; para a operação, use um PostgreSQL **local** chamado `ergon_tenant_test`. Aplique o esquema base e as migrações 001, 002, 003, 004, 005 e 006 em ambos. O teste operacional recusa hosts remotos. Os testes limpam as tabelas dos bancos de teste:
 
 ```sh
 JWT_SECRET='segredo-local-com-mais-de-trinta-e-dois-caracteres' \
@@ -118,7 +118,13 @@ Para validar o envio real, ensaie convites, recuperação e atualização de OS 
 
 ## Decisões desta entrega
 
-Gerentes podem editar OSs pagas, incluindo cliente, dispositivo, responsável, diagnóstico, prazos e conclusão. O status permanece `Paga` e o valor do pagamento é preservado. Peças, quantidades e mão de obra podem ser ajustadas desde que a soma em centavos seja exatamente igual ao pagamento registrado. A API valida essa igualdade na mesma transação, antes de ajustar o estoque; pagamento e receita não são regravados. Técnicos e clientes continuam consultando OSs pagas sem edição. O roteiro `front-end/tests/paid-order-edit.cjs`, executado com o servidor local e seu banco descartável recém-inicializados, verifica a edição pelo gerente, os campos protegidos, redistribuição de valores, estoque, receita, perfis e celular.
+Gerentes podem editar OSs pagas, incluindo cliente, dispositivo, responsável, diagnóstico, prazos e conclusão. O status permanece `Paga` e o valor do pagamento é preservado. Peças, quantidades, serviços e mão de obra podem ser ajustados desde que a soma em centavos seja exatamente igual ao pagamento registrado. A API valida essa igualdade na mesma transação, antes de ajustar o estoque; pagamento e receita não são regravados. Técnicos e clientes continuam consultando OSs pagas sem edição. O roteiro `front-end/tests/paid-order-edit.cjs`, executado com o servidor local e seu banco descartável recém-inicializados, verifica a edição pelo gerente, os campos protegidos, redistribuição de valores, estoque, receita, perfis e celular.
+
+**Serviços** fica abaixo de Peças no menu da equipe. Gerentes cadastram e alteram nome, descrição e preço; técnicos consultam o catálogo e selecionam serviços nas suas OSs. Cada serviço entra uma vez na OS, sem quantidade. Seu preço é copiado do catálogo ao incluir o item e preservado depois disso. O total dos serviços é somado às peças e à mão de obra, inclusive no pagamento, na receita, no lembrete e no relatório da OS. A migração 006 adiciona as tabelas `Servico` e `OrdemServicoServico` e `OrdemServico.ValorServico`, inicialmente zero nas OSs existentes.
+
+O status da solicitação fica ao lado do assunto no cabeçalho da conversa e é salvo ao selecionar uma opção, respeitando as permissões de gerente/autor. Painel, lista e conversa acompanham alterações automaticamente por consulta de revisão a cada 1,5 segundo, sem recarregar a página. A revisão usa somente os registros permitidos ao perfil; o conteúdo é buscado apenas quando muda. A sincronização pausa fora das telas de solicitações/início e em abas ocultas, preserva o texto digitado, cancela chamadas ao encerrar a sessão e aumenta o intervalo diante de falhas de rede.
+
+Execute `front-end/tests/services-live.cjs` com o servidor local para conferir cadastro e seleção de serviços, soma adicional à mão de obra, preços históricos, edição equilibrada da OS paga, status no cabeçalho e mensagens bidirecionais entre dois navegadores, incluindo preservação de rascunho e ausência de recarga da página.
 
 Convites administrativos mantêm seu comportamento anterior, sem vencimento temporal. Convites operacionais expiram em 24 horas; links de primeira senha, recuperação e confirmação de novo email de cliente expiram em 30 minutos. Todos são de uso único. O cliente usa uma conta por email, com dados e permissões separados em cada assistência; confirmar um novo email transfere somente o vínculo da assistência selecionada. A alteração de plano afeta cobranças futuras; as já geradas preservam valor e plano. O downgrade para Básico é recusado quando a equipe excede os limites. O primeiro Master é criado por comando local; o último Master e o último gerente ativo são protegidos contra desativação/rebaixamento.
 

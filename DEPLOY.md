@@ -86,9 +86,11 @@ Pressione `q` para sair do `less`. No editor gráfico, copie o conteúdo inteiro
 
 | Estado do banco | O que executar, nesta ordem |
 | --- | --- |
-| Banco novo e vazio | `script-ergon.sql`, `migracao-001-multi-tenant.sql`, `migracao-002-os-pecas-conclusao.sql`, `migracao-003-preco-unitario-os.sql`, `migracao-004-preco-cadastro-peca.sql`, `migracao-005-cobranca-soft-delete.sql`, `supabase-hardening.sql` |
-| Já tem as tabelas administrativas, sem a operação multi-tenant | Faça backup e aplique as migrações 001, 002, 003, 004 e 005 uma única vez cada, nessa ordem; aplique também o hardening se ainda não foi aplicado. |
+| Banco novo e vazio | `script-ergon.sql`, `migracao-001-multi-tenant.sql`, `migracao-002-os-pecas-conclusao.sql`, `migracao-003-preco-unitario-os.sql`, `migracao-004-preco-cadastro-peca.sql`, `migracao-005-cobranca-soft-delete.sql`, `migracao-006-servicos.sql`, `supabase-hardening.sql` |
+| Já tem as tabelas administrativas, sem a operação multi-tenant | Faça backup e aplique as migrações 001, 002, 003, 004, 005 e 006 uma única vez cada, nessa ordem; aplique também o hardening se ainda não foi aplicado. |
 | Já tem a migração 001 | Faça backup e aplique `migracao-002-os-pecas-conclusao.sql` uma vez, antes de publicar a API atual. Se a tabela `OrdemServicoPeca` já existe, a migração 002 já foi aplicada. Aplique então a migração 003, uma vez, para adicionar `ValorUnitario`. Aplique a migração 004 se o cadastro `Peca` ainda não tiver `ValorUnitario`. Aplique em seguida a migração 005, se `CobrancaAssinatura.Ativo` ainda não existir, antes da API nova. |
+
+Aplique `migracao-006-servicos.sql` uma vez, após a 005 e antes desta API. Ela cria o catálogo e os vínculos de serviços, adiciona `OrdemServico.ValorServico` com zero nos registros existentes e mantém valores antigos, pagamentos, receitas e estoques. Os novos serviços serão cobrados além das peças e da mão de obra.
 
 **Não execute `script-ergon.sql` em banco existente.** A migração 001 usa uma transação e não deve ser repetida depois do sucesso. O hardening pode ser reaplicado no Supabase. Faça backup antes de modificar um banco com dados.
 
@@ -322,7 +324,7 @@ O empacotamento e `/api/health` não comprovam esses fluxos. Não rode testes au
 Preserve `.env.production`, a chave JWT, a conta Cloudflare e os identificadores existentes. Se a instalação era feita em outro computador, transfira os arquivos privados por um meio seguro: eles não vêm no clone do Git.
 
 1. Confira a branch e as alterações locais com `git status`; obtenha a versão desejada sem sobrescrever trabalho pendente.
-2. Faça backup do banco antes de mudanças de esquema. Aplique as migrações ainda pendentes (001, 002, 003, 004 e 005), na ordem, uma vez cada, antes da API nova. A migração 002 preserva os vínculos e os estoques existentes e unifica `Aguardando pagamento` em `Concluída`; a data das conclusões antigas permanece vazia. A migração 003 adiciona preços unitários sem modificar os valores históricos de OS, pagamentos ou estoque. A migração 004 leva preços históricos sem divergência ao cadastro da peça; preços ausentes ou divergentes ficam pendentes de preenchimento. Preços já registrados nas OSs não mudam ao editar o cadastro. A migração 005 adiciona `CobrancaAssinatura.Ativo` com `TRUE` nos registros existentes e preserva valores, pagamentos, vínculos, unicidade e RLS. Aplique-a antes da API que oferece exclusão lógica; depois publique o frontend. Cobranças excluídas continuam reservando o período e não serão recriadas.
+2. Faça backup do banco antes de mudanças de esquema. Aplique as migrações ainda pendentes (001, 002, 003, 004, 005 e 006), na ordem, uma vez cada, antes da API nova. A migração 002 preserva os vínculos e os estoques existentes e unifica `Aguardando pagamento` em `Concluída`; a data das conclusões antigas permanece vazia. A migração 003 adiciona preços unitários sem modificar os valores históricos de OS, pagamentos ou estoque. A migração 004 leva preços históricos sem divergência ao cadastro da peça; preços ausentes ou divergentes ficam pendentes de preenchimento. Preços já registrados nas OSs não mudam ao editar o cadastro. A migração 005 adiciona `CobrancaAssinatura.Ativo` com `TRUE` nos registros existentes e preserva valores, pagamentos, vínculos, unicidade e RLS. Aplique-a antes da API que oferece exclusão lógica; depois publique o frontend. Cobranças excluídas continuam reservando o período e não serão recriadas.
 3. Confira as dependências e a compilação:
 
    ```bash

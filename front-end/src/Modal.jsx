@@ -4,7 +4,7 @@ import NavIcon from './NavIcon'
 const openModals = new Set()
 let previousOverflow = ''
 
-export default function Modal({ title, label = title, onClose, onOutside, onSubmit, actions, children,
+export default function Modal({ title, label = title, titleActions, onClose, onOutside, onSubmit, actions, children,
   className = '', ...dialogProps }) {
   const pressedOutside = useRef(false)
   useEffect(() => {
@@ -29,7 +29,7 @@ export default function Modal({ title, label = title, onClose, onOutside, onSubm
   }}>
     <section className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={label} {...dialogProps}>
       <header className="modal-head">
-        <h2>{title}</h2>
+        <div className="modal-title"><h2>{title}</h2>{titleActions}</div>
         <button type="button" className="close" aria-label="Fechar" onClick={() => onClose()}><NavIcon name="close" /></button>
       </header>
       <Layout className="modal-layout" onSubmit={onSubmit}>

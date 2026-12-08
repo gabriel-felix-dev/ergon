@@ -4,7 +4,7 @@ import { autoTable } from 'jspdf-autotable'
 const money = value => Number(value || 0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const date = value => value ? String(value).slice(0,10).split('-').reverse().join('/') : '-'
 const definitions = {
-  os: {title:'Ordens de serviço',wide:true,columns:[['Id','Número'],['IdCliente','Cliente'],['IdResponsavel','Responsável'],['Status','Status'],['DataRecebimento','Recebimento'],['DataPrevista','Previsão'],['DataConclusao','Conclusão'],['ValorPeca','Peças'],['ValorMaoObra','Mão de obra'],['Total','Total']]},
+  os: {title:'Ordens de serviço',wide:true,columns:[['Id','Número'],['IdCliente','Cliente'],['IdResponsavel','Responsável'],['Status','Status'],['DataRecebimento','Recebimento'],['DataPrevista','Previsão'],['DataConclusao','Conclusão'],['ValorPeca','Peças'],['ValorServico','Serviços'],['ValorMaoObra','Mão de obra'],['Total','Total']]},
   solicitacoes: {title:'Solicitações',wide:true,columns:[['Id','Número'],['Assunto','Assunto'],['Descricao','Descrição'],['Status','Status'],['IdAutor','Autor'],['IdDestinatario','Destinatário']]},
   receitas: {title:'Receitas',financial:true,columns:[['Nome','Nome'],['Descricao','Descrição'],['Valor','Valor'],['Data','Data'],['Ativo','Situação']]},
   despesas: {title:'Despesas',financial:true,columns:[['Nome','Nome'],['Descricao','Descrição'],['Valor','Valor'],['Data','Data'],['Ativo','Situação']]},
@@ -21,7 +21,7 @@ export function createReportPdf(resource, rows, {company='',period='',references
   const clean = value => String(value ?? '-').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'')
   const cell = (row,key) => {
     const value = row[key]
-    if (key === 'Total') return money(Number(row.ValorMaoObra)+Number(row.ValorPeca))
+    if (key === 'Total') return money(Number(row.ValorMaoObra || 0)+Number(row.ValorPeca || 0)+Number(row.ValorServico || 0))
     if (key.startsWith('Valor')) return money(value)
     if (key.startsWith('Data')) return date(value)
     if (key === 'Ativo') return value ? 'Ativo':'Inativo'

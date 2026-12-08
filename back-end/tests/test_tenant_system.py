@@ -204,6 +204,96 @@ class TenantSystemTest(unittest.TestCase):
         self.assertIsNone(edited['Pecas'][0]['ValorUnitario'])
         self.assertEqual(self.req('GET',path,self.manager,expected=200)[1]['Pagamento']['Valor'],'100.00')
 
+    def test_service_catalog_permissions_and_tenant_boundaries(self):
+        data={'Nome':'Limpeza','Descricao':'Limpeza interna','ValorUnitario':'25.50'}
+        service=self.req('POST','/operacao/servicos',self.manager,data,201)[1]
+        self.assertNotIn('Quantidade',service)
+        self.req('GET','/operacao/servicos',self.tech,expected=200)
+        self.req('POST','/operacao/servicos',self.tech,data,403)
+        self.req('PUT',f'/operacao/servicos/{service["Id"]}',self.tech,{'Nome':'Negado'},403)
+        self.req('DELETE',f'/operacao/servicos/{service["Id"]}',self.tech,expected=403)
+        self.req('GET',f'/operacao/servicos/{service["Id"]}',self.other,expected=404)
+        self.req('PUT',f'/operacao/servicos/{service["Id"]}',self.other,data,404)
+        self.req('POST','/operacao/servicos',self.other,data,201)  # Também no Básico.
+        for invalid in ('-1','0.001','NaN',None):
+            self.req('PUT',f'/operacao/servicos/{service["Id"]}',self.manager,{'ValorUnitario':invalid},400)
+        self.order()
+        self.req('POST',f'/auth/redefinir/{self.sent[-1][2]}',data={'senha':PASSWORD,'confirmacaoSenha':PASSWORD},expected=200)
+        self.req('GET','/operacao/servicos',self.login('cliente'),expected=403)
+
+    def test_services_add_to_parts_and_labor_and_keep_historical_prices(self):
+        def service(name,price,token=None):
+            return self.req('POST','/operacao/servicos',token or self.manager,{'Nome':name,'Descricao':'Atividade','ValorUnitario':price},201)[1]['Id']
+        a,b=service('Limpeza','19.90'),service('Configuração','30.10')
+        part=self.req('POST','/operacao/pecas',self.manager,{'Nome':'Cabo','Marca':'X','Modelo':'Y','Quantidade':10,'ValorUnitario':'5'},201)[1]['Id']
+        order=self.order(Servicos=[{'IdServico':a,'ValorUnitario':'999'},{'IdServico':b}],Pecas=[{'IdPeca':part,'Quantidade':2}],ValorMaoObra='100',ValorServico='0.01')
+        self.assertEqual(order['ValorServico'],'50.00')
+        self.assertEqual(order['ValorMaoObra'],'100.00')
+        self.assertEqual(order['ValorPeca'],'10.00')
+        path=f'/operacao/os/{order["Id"]}'
+        self.req('PUT',f'/operacao/servicos/{a}',self.manager,{'ValorUnitario':'40'},200)
+        edited=self.req('PUT',path,self.manager,{'Diagnostico':'Preço histórico'},200)[1]
+        self.assertEqual(edited['Servicos'][0]['ValorUnitario'],'19.90')
+        self.req('PUT',path,self.manager,{'Servicos':[{'IdServico':a},{'IdServico':a}]},400)
+        foreign=service('Outra assistência','10',self.other)
+        self.req('PUT',path,self.manager,{'Servicos':[{'IdServico':foreign}]},400)
+        self.req('DELETE',f'/operacao/servicos/{a}',self.manager,expected=409)
+        edited=self.req('PUT',path,self.manager,{'Servicos':[{'IdServico':a}]},200)[1]
+        self.assertEqual(edited['ValorServico'],'19.90')
+        self.req('DELETE',f'/operacao/servicos/{b}',self.manager,expected=200)
+        self.req('PUT',path,self.manager,{'Servicos':[{'IdServico':b}]},400)
+        another=self.order(cliente={'nome':'Outro','email':'outro-servico@test.local','confirmacaoEmail':'outro-servico@test.local','celular':'11999999999'},Servicos=[{'IdServico':a}],ValorMaoObra='0')
+        self.assertEqual(another['ValorServico'],'40.00')
+
+    def test_services_payment_and_paid_edits_preserve_the_received_total(self):
+        def service(name,price):
+            return self.req('POST','/operacao/servicos',self.manager,{'Nome':name,'Descricao':'Atividade','ValorUnitario':price},201)[1]['Id']
+        a,b=service('Serviço A','20'),service('Serviço B','30')
+        order=self.order(Servicos=[{'IdServico':a}],ValorMaoObra='80')
+        path=f'/operacao/os/{order["Id"]}'
+        self.req('PUT',path,self.manager,{'Status':'Concluída'},200)
+        self.req('POST',path+'/pagamento',self.manager,{'data':'2026-12-08','forma':'Pix'},200)
+        payment=self.req('GET',path,self.manager,expected=200)[1]['Pagamento']
+        self.assertEqual(payment['Valor'],'100.00')
+        self.req('PUT',path,self.manager,{'Servicos':[{'IdServico':a},{'IdServico':b}],'ValorMaoObra':'50'},200)
+        self.req('PUT',path,self.manager,{'Servicos':[{'IdServico':a}],'ValorMaoObra':'50'},409)
+        edited=self.req('PUT',path,self.manager,{'Servicos':[],'ValorMaoObra':'100'},200)[1]
+        self.assertEqual(edited['ValorServico'],'0.00')
+        self.assertEqual(edited['Servicos'],[])
+        after=self.req('GET',path,self.manager,expected=200)[1]
+        self.assertEqual(after['Status'],'Paga');self.assertEqual(after['Pagamento'],payment)
+        self.assertEqual(self.req('GET','/operacao/receitas?mes=12&ano=2026',self.manager,expected=200)[1][0]['Valor'],'100.00')
+
+    def test_services_are_included_in_reminders_and_total_limit(self):
+        service=self.req('POST','/operacao/servicos',self.manager,{'Nome':'Serviço','Descricao':'Atividade','ValorUnitario':'25'},201)[1]['Id']
+        order=self.order(Servicos=[{'IdServico':service}],ValorMaoObra='75')
+        path=f'/operacao/os/{order["Id"]}'
+        self.req('PUT',path,self.manager,{'Status':'Concluída'},200)
+        reminder=f'/operacao/clientes/{order["IdCliente"]}/lembrete'
+        preview=self.req('GET',reminder,self.manager,expected=200)[1]
+        self.assertEqual(preview['ordens'][0]['ValorServico'],'25.00')
+        self.req('POST',reminder,self.manager,{'osIds':[order['Id']]},200)
+        self.assertIn('R$ 100,00',self.notifications[-1][2])
+        self.req('PUT',f'/operacao/servicos/{service}',self.manager,{'ValorUnitario':'9999999999.99'},200)
+        self.req('POST','/operacao/os',self.manager,{'IdCliente':order['IdCliente'],'IdDispositivo':order['IdDispositivo'],'IdResponsavel':3,'Diagnostico':'Limite','DataRecebimento':'2026-12-01','DataPrevista':'2026-12-09','Servicos':[{'IdServico':service}],'ValorMaoObra':'1'},400)
+
+    def test_request_revision_detects_edits_and_replies_without_leaking_other_scopes(self):
+        path='/operacao/solicitacoes/sincronizacao'
+        version=lambda token:self.req('GET',path,token,expected=200)[1]['versao']
+        original=version(self.manager);other=version(self.other);second=version(self.tech2)
+        self.assertEqual(original,version(self.manager))
+        request=self.req('POST','/operacao/solicitacoes',self.tech,{'Assunto':'Revisão','Descricao':'Teste'},201)[1]
+        created=version(self.manager);self.assertNotEqual(original,created)
+        self.assertEqual(other,version(self.other));self.assertEqual(second,version(self.tech2))
+        self.req('POST',f'/operacao/solicitacoes/{request["Id"]}/respostas',self.manager,{'mensagem':'Mensagem'},201)
+        replied=version(self.manager);self.assertNotEqual(created,replied)
+        self.req('PUT',f'/operacao/solicitacoes/{request["Id"]}',self.manager,{'Status':'Em andamento'},200)
+        changed=version(self.manager);self.assertNotEqual(replied,changed)
+        self.req('PUT',f'/operacao/solicitacoes/{request["Id"]}',self.manager,{'Descricao':'Texto corrigido'},200)
+        self.assertNotEqual(changed,version(self.manager))
+        self.assertEqual(other,version(self.other));self.assertEqual(second,version(self.tech2))
+        self.assertEqual(set(self.req('GET',path,self.manager,expected=200)[1]),{'versao'})
+
     def test_basic_plan_and_role_permissions(self):
         for resource in ('receitas','despesas','fornecedores','dashboard'):
             self.req('GET',f'/operacao/{resource}',self.other,expected=403)
