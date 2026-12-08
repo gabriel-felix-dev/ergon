@@ -81,7 +81,7 @@ const output = path.resolve(__dirname,'../../temp/tenant-verification')
     for (const view of ['Receitas','Despesas']) {
       await nav(view)
       const sizes = await page.locator('.tenant-filters > input,.tenant-filters > select,.tenant-filters input[type="month"]').evaluateAll(nodes => nodes.map(node => {const r=node.getBoundingClientRect();return {height:r.height,bottom:r.bottom}}))
-      for (const size of sizes) { expect(size.height).toBeGreaterThanOrEqual(44); expect(size.height).toBeLessThanOrEqual(48); expect(Math.abs(size.bottom-sizes[0].bottom)).toBeLessThan(1) }
+      for (const size of sizes) { expect(size.height).toBe(46); expect(Math.abs(size.bottom-sizes[0].bottom)).toBeLessThan(1) }
       await screenshot('13-filtros-'+view.toLowerCase())
       await page.getByRole('button',{name:'Cadastrar',exact:true}).click()
       await sameWidth('Nome','Descrição')
