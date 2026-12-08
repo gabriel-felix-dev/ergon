@@ -267,7 +267,7 @@ a {
 }
 
 .user-menu details { max-width:min(320px,calc(100vw - 32px)) }
-.user-menu-identity { min-width:0; flex:1; text-align:left }
+.user-menu-identity { min-width:0; flex:1; text-align:right }
 .address-hint { grid-column:1 / -1; font-size:.8rem; margin:0 0 8px }
 
 .user-menu strong {
