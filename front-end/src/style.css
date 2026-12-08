@@ -20,7 +20,7 @@ body {
   min-width:320px
 }
 
-button,input,select {
+button,input,select,textarea {
   font:inherit
 }
 
@@ -589,27 +589,42 @@ a {
   margin-bottom:17px
 }
 
-.field span {
+.field > span,.field > label {
   display:block;
   font-size:.875rem;
   color:#3c4f62;
   font-weight:700;
-  margin-bottom:7px
+  margin-bottom:8px
 }
 
-.field input,.field select {
+.field input,.field select,.field textarea {
   display:block;
   width:100%;
   background:#fff;
   border:1px solid #dce5e9;
   border-radius:9px;
-  padding:11px 12px;
+  padding:10px 12px;
+  font:inherit;
+  line-height:1.5;
   color:#182d40;
-  min-height:44px;
+  min-height:46px;
   outline:none
 }
 
-.field input:focus,.field select:focus,.period-controls input:focus {
+.field textarea {
+  min-height:100px;
+  resize:vertical
+}
+
+.field > input + select {
+  margin-top:8px
+}
+
+.field input::-webkit-datetime-edit {
+  padding:0
+}
+
+.field input:focus,.field select:focus,.field textarea:focus,.period-controls input:focus {
   border-color:#22b7ab;
   box-shadow:0 0 0 3px #22b7ab1f
 }
@@ -1006,15 +1021,21 @@ td small {
 }
 
 .close {
+  display:grid;
+  place-items:center;
   flex-shrink:0;
+  padding:0;
   border:0;
   background:#f1f5f7;
   border-radius:8px;
   width:32px;
   height:32px;
-  font-size:1.4rem;
+  line-height:1;
   color:#617789
 }
+
+.close svg { display:block; pointer-events:none }
+.close:focus-visible { outline:2px solid #16a99c; outline-offset:3px }
 
 @media(max-width:760px) {
   .modal-backdrop { --modal-gutter:10px }

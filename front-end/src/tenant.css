@@ -24,7 +24,6 @@
 .icon-action:disabled { opacity:.4; cursor:not-allowed }
 .tenant-check { display:flex; align-items:center; gap:8px; margin-bottom:16px; font-size:.9rem }
 .tenant-check input { width:auto }
-.tenant-shell textarea { width:100%; min-height:100px; resize:vertical; padding:12px; border:1px solid #d5e2e8; border-radius:8px; font:inherit; color:inherit }
 .tenant-shell .period-field { max-width:220px; margin-bottom:20px }
 .tenant-status-row { display:grid; grid-template-columns:180px 1fr 40px; gap:12px; align-items:center; padding:12px 0 }
 .tenant-status-row meter { width:100%; height:20px; accent-color:#16a99c }
@@ -40,11 +39,9 @@
 .tenant-shell .table-wrap td { white-space:nowrap }
 .tenant-shell .table-wrap table { min-width:660px }
 .tenant-filters>input,.chat-input>input { border:1px solid #dfe7ec; border-radius:8px; background:#fff; padding:11px 12px; color:inherit; font-size:.85rem }
-.tenant-shell .field>label { font-size:.85rem; font-weight:700; color:#3d5163 }
 .tenant-shell .table-wrap .text-button { margin-right:12px }
 .tenant-pagination { display:flex; align-items:center; justify-content:flex-end; gap:16px; margin-top:20px; flex-wrap:wrap }
 .tenant-pagination span { font-size:.85rem; color:#3d5163 }
-.tenant-shell input:focus,.tenant-shell textarea:focus,.tenant-shell select:focus { outline:2px solid #16a99c; outline-offset:2px }
 @media(max-width:760px) {
   .order-form .order-dates { grid-template-columns:1fr }
   .order-piece { grid-template-columns:minmax(0,1fr) minmax(90px,1fr) }

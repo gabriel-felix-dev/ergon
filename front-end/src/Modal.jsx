@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react'
+import NavIcon from './NavIcon'
 
 const openModals = new Set()
 let previousOverflow = ''
@@ -29,7 +30,7 @@ export default function Modal({ title, label = title, onClose, onOutside, onSubm
     <section className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={label} {...dialogProps}>
       <header className="modal-head">
         <h2>{title}</h2>
-        <button type="button" className="close" aria-label="Fechar" onClick={() => onClose()}>×</button>
+        <button type="button" className="close" aria-label="Fechar" onClick={() => onClose()}><NavIcon name="close" /></button>
       </header>
       <Layout className="modal-layout" onSubmit={onSubmit}>
         <div className="modal-body">{children}</div>

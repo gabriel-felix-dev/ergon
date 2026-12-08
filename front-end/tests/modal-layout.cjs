@@ -8,7 +8,7 @@ const output = path.resolve(__dirname,'../../temp/tenant-verification')
 
 ;(async () => {
   fs.mkdirSync(output,{recursive:true})
-  const browser=await chromium.launch({headless:true})
+  const browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH}:{})})
   const page=await browser.newPage({viewport:{width:1440,height:900},locale:'pt-BR'})
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
@@ -36,6 +36,25 @@ const output = path.resolve(__dirname,'../../temp/tenant-verification')
         scrollTop:body.scrollTop,pageY:window.scrollY,height:innerHeight,radii:[style.borderTopLeftRadius,style.borderTopRightRadius,style.borderBottomLeftRadius,style.borderBottomRightRadius],locked:document.body.style.overflow==='hidden'}
     })
     const first=await sample()
+    const spacing=await dialog.evaluate(el=>{
+      const button=el.querySelector('.close'),icon=button.querySelector('svg')
+      const b=button.getBoundingClientRect(),i=icon?.getBoundingClientRect()
+      const fields=[...el.querySelectorAll('.field')].map(field=>{
+        const label=field.querySelector(':scope > span,:scope > label'),control=field.querySelector('input,select,textarea')
+        if(!label || !control)return null
+        const l=label.getBoundingClientRect(),r=control.getBoundingClientRect(),s=getComputedStyle(control)
+        return {gap:r.top-l.bottom,left:parseFloat(s.paddingLeft),top:parseFloat(s.paddingTop),bottom:parseFloat(s.paddingBottom)}
+      }).filter(Boolean)
+      return {fields,centered:!!i && Math.abs((b.x+b.width/2)-(i.x+i.width/2))<.5 && Math.abs((b.y+b.height/2)-(i.y+i.height/2))<.5}
+    })
+    expect(spacing.centered,label+' ícone de fechar centralizado').toBe(true)
+    for(const field of spacing.fields) {
+      expect(field.gap,label+' distância entre rótulo e campo').toBeGreaterThanOrEqual(6)
+      expect(field.gap,label+' distância entre rótulo e campo').toBeLessThanOrEqual(10)
+      expect(field.left,label+' recuo do texto').toBeGreaterThanOrEqual(12)
+      expect(field.top,label+' recuo vertical').toBeGreaterThanOrEqual(10)
+      expect(field.top,label+' equilíbrio vertical').toBe(field.bottom)
+    }
     expect(first.locked,label).toBe(true)
     expect(first.radii.every(r=>parseFloat(r)>=16),label).toBe(true)
     expect(first.dialog.y,label).toBeGreaterThanOrEqual(0)
