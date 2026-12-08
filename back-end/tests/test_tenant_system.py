@@ -275,7 +275,7 @@ class TenantSystemTest(unittest.TestCase):
         def piece(name, quantity, token=None):
             return self.req('POST','/operacao/pecas',token or self.manager,{'Nome':name,'Marca':'X','Modelo':'Y','Quantidade':quantity},201)[1]['Id']
         a, b = piece('Tela',5), piece('Cabo',3)
-        order = self.order(Pecas=[{'IdPeca':a,'Quantidade':2},{'IdPeca':b,'Quantidade':1}],ValorPeca='70')
+        order = self.order(Pecas=[{'IdPeca':a,'Quantidade':2,'ValorUnitario':'25'},{'IdPeca':b,'Quantidade':1,'ValorUnitario':'20'}],ValorPeca='70')
         path = f'/operacao/os/{order["Id"]}'
         stock = lambda id: self.req('GET',f'/operacao/pecas/{id}',self.manager,expected=200)[1]['Quantidade']
         self.assertEqual((stock(a),stock(b)),(3,2))
@@ -294,9 +294,45 @@ class TenantSystemTest(unittest.TestCase):
         self.assertEqual(stock(b),3)
         self.req('PUT',path,self.manager,{'Status':'Em aberto'},200)
         self.assertEqual(stock(b),0)
-        self.req('PUT',path,self.manager,{'Pecas':[]},400)
-        self.req('PUT',path,self.manager,{'Pecas':[],'ValorPeca':''},200)
+        removed = self.req('PUT',path,self.manager,{'Pecas':[]},200)[1]
+        self.assertEqual(removed['ValorPeca'],'0.00')
         self.assertEqual(stock(b),3)
+
+    def test_piece_prices_determine_totals_and_payment(self):
+        def piece(name):
+            return self.req('POST','/operacao/pecas',self.manager,{'Nome':name,'Marca':'X','Modelo':'Y','Quantidade':10},201)[1]['Id']
+        a,b = piece('Tela'),piece('Cabo')
+        items = [{'IdPeca':a,'Quantidade':2,'ValorUnitario':'10.00'}, {'IdPeca':b,'Quantidade':3,'ValorUnitario':'5.25'}]
+        order = self.order(Pecas=items,ValorPeca='0.01')
+        self.assertEqual(order['ValorPeca'],'35.75')
+        self.assertEqual(order['Pecas'][1]['Subtotal'],'15.75')
+        path = f'/operacao/os/{order["Id"]}'
+        items[1]['ValorUnitario']='7.10'
+        edited = self.req('PUT',path,self.manager,{'Pecas':items,'ValorPeca':'999'},200)[1]
+        self.assertEqual(edited['ValorPeca'],'41.30')
+        self.assertEqual(self.req('GET',f'/operacao/pecas/{b}',self.manager,expected=200)[1]['Quantidade'],7)
+        for invalid in ('','-1','0.001','NaN','Infinity','10000000000'):
+            self.req('PUT',path,self.manager,{'Pecas':[{**items[0],'ValorUnitario':invalid},items[1]]},400)
+        self.req('PUT',path,self.manager,{'Pecas':[{**items[0],'ValorUnitario':'9999999999.99'},items[1]]},400)
+        self.req('PUT',path,self.manager,{'Status':'Concluída'},200)
+        self.req('POST',path+'/pagamento',self.manager,{'data':'2026-12-09','forma':'Pix'},200)
+        detail = self.req('GET',path,self.manager,expected=200)[1]
+        self.assertEqual(detail['Pagamento']['Valor'],'141.30')
+        self.assertEqual(detail['Pecas'][1]['ValorUnitario'],'7.10')
+
+    def test_unknown_legacy_piece_prices_preserve_total_until_repriced(self):
+        piece = self.req('POST','/operacao/pecas',self.manager,{'Nome':'Tela','Marca':'X','Modelo':'Y','Quantidade':4},201)[1]['Id']
+        order = self.order(Pecas=[{'IdPeca':piece,'Quantidade':2,'ValorUnitario':'25'}])
+        with transaction() as c:
+            execute(c, '''UPDATE public."OrdemServicoPeca" SET "ValorUnitario"=NULL WHERE "IdOrdemServico"=%s''', (order['Id'],))
+        path = f'/operacao/os/{order["Id"]}'
+        kept = self.req('PUT',path,self.manager,{'Diagnostico':'Revisado'},200)[1]
+        self.assertEqual(kept['ValorPeca'],'50.00')
+        self.assertIsNone(kept['Pecas'][0]['ValorUnitario'])
+        self.req('PUT',path,self.manager,{'Pecas':[{'IdPeca':piece,'Quantidade':3}]},400)
+        repriced = self.req('PUT',path,self.manager,{'Pecas':[{'IdPeca':piece,'Quantidade':2,'ValorUnitario':'30.10'}]},200)[1]
+        self.assertEqual(repriced['ValorPeca'],'60.20')
+        self.assertEqual(self.req('GET',f'/operacao/pecas/{piece}',self.manager,expected=200)[1]['Quantidade'],2)
 
     def test_order_prices_and_completion_date(self):
         self.req('POST','/operacao/os',self.manager,{'ValorPeca':'50'},400)

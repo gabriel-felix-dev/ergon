@@ -310,18 +310,28 @@ def values(c, user, resource, data, old=None):
 
 
 def order_pieces(c, user, order_id):
-    return all_rows(c, '''SELECT i."IdPeca", i."Quantidade", p."Nome" FROM public."OrdemServicoPeca" i
+    return all_rows(c, '''SELECT i."IdPeca", i."Quantidade", i."ValorUnitario",
+        i."Quantidade" * i."ValorUnitario" AS "Subtotal", p."Nome" FROM public."OrdemServicoPeca" i
         JOIN public."Peca" p ON p."IdAssistenciaTecnica"=i."IdAssistenciaTecnica" AND p."Id"=i."IdPeca"
         WHERE i."IdAssistenciaTecnica"=%s AND i."IdOrdemServico"=%s ORDER BY i."IdPeca"''', (user['assistenciaId'], order_id))
 
 
 def normalize_pieces(data, previous):
     # Aceita o campo legado para clientes antigos durante a atualização do frontend.
-    items = data.get('Pecas', ([{'IdPeca':data['IdPeca'], 'Quantidade':1}] if data.get('IdPeca') else [])
-                     if 'IdPeca' in data else previous)
+    previous_by_id = {item['IdPeca']:item for item in previous}
+    if 'Pecas' in data:
+        items = data['Pecas']
+    elif 'IdPeca' in data:
+        items = []
+        if data['IdPeca']:
+            piece_id = positive_id(data['IdPeca'], 'Peça')
+            price = previous_by_id.get(piece_id, {}).get('ValorUnitario', data.get('ValorPeca', 0))
+            items = [{'IdPeca':piece_id, 'Quantidade':1, 'ValorUnitario':price}]
+    else:
+        items = previous
     if not isinstance(items, list) or len(items) > 100:
         raise RuleError('Informe uma lista de até 100 peças')
-    result = {}
+    result, prices = {}, {}
     for item in items:
         if not isinstance(item, dict):
             raise RuleError('Peça inválida')
@@ -329,8 +339,16 @@ def normalize_pieces(data, previous):
         quantity = positive_id(item.get('Quantidade'), 'Quantidade')
         if quantity > 2147483647 or piece_id in result:
             raise RuleError('Quantidade inválida ou peça duplicada')
+        previous_item = previous_by_id.get(piece_id)
+        price = item.get('ValorUnitario', previous_item.get('ValorUnitario') if previous_item else None)
+        if price in (None, ''):
+            if not previous_item or previous_item['ValorUnitario'] is not None:
+                raise RuleError('Informe o preço unitário de cada peça')
+            prices[piece_id] = None
+        else:
+            prices[piece_id] = amount(price)
         result[piece_id] = quantity
-    return result
+    return result, prices
 
 
 def reserve_pieces(c, user, before, after):
@@ -399,8 +417,17 @@ def save(user, resource, data, record_id=None, send_link=None, send_message=None
                 data['IdResponsavel'] = user['id']
         if resource == 'os':
             previous = order_pieces(c, user, record_id) if old else []
-            pieces = normalize_pieces(data, previous)
+            pieces, prices = normalize_pieces(data, previous)
             data = {**data, 'IdPeca':next(iter(pieces), None)}
+            if any(price is None for price in prices.values()):
+                previous_quantities = {p['IdPeca']:p['Quantidade'] for p in previous}
+                previous_prices = {p['IdPeca']:p['ValorUnitario'] for p in previous}
+                if pieces != previous_quantities or prices != previous_prices or amount(data.get('ValorPeca', old['ValorPeca'])) != old['ValorPeca']:
+                    raise RuleError('Informe o preço unitário de todas as peças para alterar os itens da OS')
+                data['ValorPeca'] = old['ValorPeca']
+            elif pieces or previous:
+                # O total enviado pelo navegador não define o valor cobrado.
+                data['ValorPeca'] = amount(sum((pieces[piece_id] * price for piece_id, price in prices.items()), Decimal('0')))
         out = values(c, user, resource, data, old)
         if resource == 'os':
             historical_value = old and not previous and out['ValorPeca'] == old['ValorPeca']
@@ -430,8 +457,8 @@ def save(user, resource, data, record_id=None, send_link=None, send_message=None
         if resource == 'os':
             execute(c, '''DELETE FROM public."OrdemServicoPeca" WHERE "IdAssistenciaTecnica"=%s AND "IdOrdemServico"=%s''', (user['assistenciaId'], row['Id']))
             for piece_id, quantity in pieces.items():
-                execute(c, '''INSERT INTO public."OrdemServicoPeca" ("IdAssistenciaTecnica","IdOrdemServico","IdPeca","Quantidade")
-                    VALUES (%s,%s,%s,%s)''', (user['assistenciaId'], row['Id'], piece_id, quantity))
+                execute(c, '''INSERT INTO public."OrdemServicoPeca" ("IdAssistenciaTecnica","IdOrdemServico","IdPeca","Quantidade","ValorUnitario")
+                    VALUES (%s,%s,%s,%s,%s)''', (user['assistenciaId'], row['Id'], piece_id, quantity, prices[piece_id]))
             row['Pecas'] = order_pieces(c, user, row['Id'])
         if resource == 'os' and old and old['Status'] != row['Status']:
             email = one(c, '''SELECT a."Email" FROM public."ClienteConta" a JOIN public."ClienteAssistencia" v ON v."IdConta"=a."Id"

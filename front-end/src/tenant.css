@@ -17,7 +17,8 @@
 .order-piece-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
 .order-pieces { display:flex; flex-direction:column; gap:16px }
 .order-pieces { grid-column:1 / -1; min-width:0 }
-.order-piece { display:grid; grid-template-columns:minmax(0,2fr) minmax(100px,1fr) auto; gap:12px; align-items:end }
+.order-piece { display:grid; grid-template-columns:minmax(0,2fr) minmax(90px,.65fr) minmax(130px,.9fr) auto; gap:12px; align-items:end; padding:14px; border:1px solid #e6edf1; border-radius:10px }
+.order-piece-subtotal { grid-column:1 / -1; margin:0; font-size:.85rem; color:#617789 }
 .order-piece .field { margin:0 }
 .order-actions { display:flex; gap:8px; align-items:center }
 .icon-action { display:inline-flex; align-items:center; justify-content:center; padding:9px; min-width:40px; min-height:40px }
@@ -46,6 +47,7 @@
   .order-form .order-dates { grid-template-columns:1fr }
   .order-piece { grid-template-columns:minmax(0,1fr) minmax(90px,1fr) }
   .order-piece > .field:first-child { grid-column:1 / -1 }
+  .order-piece > button { grid-column:2; justify-self:end }
   .tenant-shell .sidebar nav { margin-top:0 }
   .tenant-filters { justify-content:flex-start }
   .tenant-status-row { grid-template-columns:120px 1fr 30px; font-size:.85rem }

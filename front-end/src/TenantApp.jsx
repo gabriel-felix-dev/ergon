@@ -16,6 +16,13 @@ const DEVICE_TYPES = ['Celular', 'Computador', 'Notebook', 'Tablet', 'Impressora
 const closed = ['Concluída', 'Cancelada', 'Paga']
 const today = () => new Date().toLocaleDateString('en-CA')
 const money = value => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const pieceSubtotal = piece => Math.round(Number(piece.ValorUnitario || 0) * 100) * Number(piece.Quantidade || 0) / 100
+const piecesValue = (form, selected) => {
+  const pieces = form.Pecas || []
+  if (!pieces.length && !selected?.Pecas?.length) return form.ValorPeca ?? ''
+  if (selected?.Pecas?.some(p => p.ValorUnitario === null) && pieces.some(p => p.ValorUnitario == null || p.ValorUnitario === '')) return selected.ValorPeca
+  return pieces.reduce((total,piece) => total + Math.round(pieceSubtotal(piece) * 100), 0) / 100
+}
 const labels = {
   inicio: 'Início', os: 'Ordens de serviço', clientes: 'Clientes', dispositivos: 'Dispositivos',
   solicitacoes: 'Solicitações', pecas: 'Peças', fornecedores: 'Fornecedores', receitas: 'Receitas',
@@ -26,7 +33,7 @@ const fieldLabels = {
   Nome: 'Nome', Email: 'Email', Celular: 'Celular', Telefone: 'Telefone', Tipo: 'Tipo', Cpf: 'CPF',
   Marca: 'Marca', Modelo: 'Modelo', Quantidade: 'Quantidade', IdFornecedor: 'Fornecedor', IdCliente: 'Cliente',
   IdDispositivo: 'Dispositivo', IdResponsavel: 'Responsável', Pecas: 'Peças',
-  IdDestinatario: 'Destinatário', Diagnostico: 'Diagnóstico', ValorMaoObra: 'Mão de obra (R$)', ValorPeca: 'Peças (R$)',
+  IdDestinatario: 'Destinatário', Diagnostico: 'Diagnóstico', ValorMaoObra: 'Mão de obra (R$)', ValorPeca: 'Total das peças (R$)',
   DataRecebimento: 'Recebimento', DataPrevista: 'Previsão de conclusão', DataConclusao: 'Conclusão', Status: 'Status', Assunto: 'Assunto',
   Descricao: 'Descrição', DescricaoPeca: 'Peça necessária', Valor: 'Valor (R$)', Data: 'Data',
   Logradouro: 'Logradouro', Numero: 'Número', Complemento: 'Complemento', Bairro: 'Bairro', Cep: 'CEP', Cidade: 'Cidade', Estado: 'Estado',
@@ -259,9 +266,12 @@ export default function TenantApp({ session, onLogout, onSession }) {
         ...(options.pecas || []).map(p => ({value:p.Id,label:`${p.Nome} · ${p.Quantidade} em estoque`})),
         ...(!options.pecas?.some(p => String(p.Id) === String(piece.IdPeca)) && piece.IdPeca ? [{value:piece.IdPeca,label:piece.Nome || `Peça #${piece.IdPeca} (inativa)`}] : []),
       ].filter(p => String(p.value) === String(piece.IdPeca) || !form.Pecas.some(other => String(other.IdPeca) === String(p.value)))} onChange={value => changePiece(index,{IdPeca:value})} />
-      <label className="field"><span>Quantidade da peça {index + 1}</span><input type="number" min="1" max="2147483647" step="1" required value={piece.Quantidade} onChange={e => change('Pecas',form.Pecas.map((p,i) => i === index ? {...p,Quantidade:e.target.value}:p))} /></label>
+      <label className="field"><span>Quantidade</span><input aria-label={`Quantidade da peça ${index + 1}`} type="number" min="1" max="2147483647" step="1" required value={piece.Quantidade} onChange={e => changePiece(index,{Quantidade:e.target.value})} /></label>
+      <label className="field"><span>Preço unitário (R$)</span><input aria-label={`Preço unitário da peça ${index + 1} (R$)`} type="number" min="0" max="9999999999.99" step="0.01" required={piece.ValorUnitario !== null} disabled={!piece.IdPeca} value={piece.ValorUnitario ?? ''} onChange={e => changePiece(index,{ValorUnitario:e.target.value})} /></label>
       <button type="button" className="button secondary" aria-label={`Remover peça ${index + 1}`} onClick={() => setForm(old => { const pieces = old.Pecas.filter((_,i) => i !== index); return {...old,Pecas:pieces,ValorPeca:pieces.some(p => p.IdPeca) ? old.ValorPeca:''} })}>Remover</button>
-    </div>)}<div className="order-piece-actions"><button type="button" className="button secondary" onClick={() => change('Pecas',[...(form.Pecas || []),{IdPeca:'',Quantidade:1}])}>Adicionar peça</button><button type="button" className="text-button" onClick={() => openAux('solicitacoes')}>Solicitar peça aos gerentes</button></div></div>
+      <p className="order-piece-subtotal">{piece.ValorUnitario == null || piece.ValorUnitario === '' ? 'Informe o preço unitário para calcular o subtotal.' : <>Subtotal: <strong>{money(pieceSubtotal(piece))}</strong></>}</p>
+    </div>)}<div className="order-piece-actions"><button type="button" className="button secondary" onClick={() => change('Pecas',[...(form.Pecas || []),{IdPeca:'',Quantidade:1,ValorUnitario:''}])}>Adicionar peça</button><button type="button" className="text-button" onClick={() => openAux('solicitacoes')}>Solicitar peça aos gerentes</button></div></div>
+    if (view === 'os' && key === 'ValorPeca') return <label className="field" key={key}><span>{fieldLabels[key]}</span><input type="number" step="0.01" readOnly value={piecesValue(form,selected)} /></label>
     if (view === 'solicitacoes' && key === 'Status' && !selected) return null
     if (view === 'solicitacoes' && key === 'DescricaoPeca' && !selected?.DescricaoPeca) return null
     if (key === 'IdFornecedor' && (!premium || !manager)) return null
@@ -293,6 +303,8 @@ export default function TenantApp({ session, onLogout, onSession }) {
     <section className="order-form-section">
       {renderField('Pecas')}
       <div className="form-grid">{['ValorPeca','ValorMaoObra'].map(renderField)}</div>
+      {selected?.Pecas?.some(piece => piece.ValorUnitario === null) && <p className="helper">Os preços unitários antigos não foram registrados. O total anterior de {money(selected.ValorPeca)} será mantido; informe o preço de todas as peças para recalculá-lo.</p>}
+      {selected && !selected.Pecas?.length && Number(selected.ValorPeca) > 0 && <p className="helper">Total anterior: {money(selected.ValorPeca)}. Ao adicionar peças, inclua todos os itens cobrados: o total será substituído pela soma dos seus preços e quantidades.</p>}
     </section>
     <section className="order-form-section">
       <h3>Prazos</h3>
@@ -310,6 +322,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
     event.preventDefault()
     const ticket = modalState.ticket()
     const payload = { ...form }
+    if (view === 'os') payload.ValorPeca = piecesValue(form,selected)
     if (view === 'solicitacoes' && !selected) delete payload.Status
     if (view === 'clientes' && !selected) Object.assign(payload, { nome:form.Nome, email:form.Email, confirmacaoEmail:form.ConfirmacaoEmail, celular:form.Celular })
     if (view === 'os' && !selected) {
@@ -437,7 +450,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
         </fieldset>
         {view === 'solicitacoes' && selected && <div className="tenant-replies"><h3>Respostas</h3>{selected.Respostas?.map(r => <div className="chat-message assistant" key={r.Id}><strong>{r.Autor}</strong><p>{r.Mensagem}</p><small>{r.CriadoEm}</small></div>)}{selected.Ativo && !['Concluída','Cancelada'].includes(selected.Status) && <><label className="field"><span>Sua resposta</span><textarea value={reply} onChange={e => setReply(e.target.value)} maxLength={4000} /></label></>}</div>}
       </>}
-      {modal === 'attendance' && <div className="tenant-order-info"><h3>Dados do atendimento</h3><p>Cliente: {selected.Cliente?.Nome}</p><p>Celular: {selected.Cliente?.Celular}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Status: {statusLabel(selected.Status)}</p><p>Conclusão: {dateLabel(selected.DataConclusao)}</p><p>Diagnóstico: {selected.Diagnostico}</p><h3>Peças utilizadas</h3>{selected.Pecas?.length ? <ul>{selected.Pecas.map(p => <li key={p.IdPeca}>{p.Nome} · {p.Quantidade} unidade(s)</li>)}</ul> : <p>Nenhuma peça utilizada.</p>}<p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)}</p><p>Total: <strong>{money(Number(selected.ValorMaoObra) + Number(selected.ValorPeca))}</strong></p>{selected.Pagamento && <p>Pago em {dateLabel(selected.Pagamento.Data)} por {selected.Pagamento.Forma} · {money(selected.Pagamento.Valor)}</p>}</div>}
+      {modal === 'attendance' && <div className="tenant-order-info"><h3>Dados do atendimento</h3><p>Cliente: {selected.Cliente?.Nome}</p><p>Celular: {selected.Cliente?.Celular}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Status: {statusLabel(selected.Status)}</p><p>Conclusão: {dateLabel(selected.DataConclusao)}</p><p>Diagnóstico: {selected.Diagnostico}</p><h3>Peças utilizadas</h3>{selected.Pecas?.length ? <ul>{selected.Pecas.map(p => <li key={p.IdPeca}>{p.Nome} · {p.Quantidade} unidade(s){p.ValorUnitario != null && <> · {money(p.ValorUnitario)} por unidade · Subtotal: {money(p.Subtotal)}</>}</li>)}</ul> : <p>Nenhuma peça utilizada.</p>}<p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)}</p><p>Total: <strong>{money(Number(selected.ValorMaoObra) + Number(selected.ValorPeca))}</strong></p>{selected.Pagamento && <p>Pago em {dateLabel(selected.Pagamento.Data)} por {selected.Pagamento.Forma} · {money(selected.Pagamento.Valor)}</p>}</div>}
       {modal === 'invite' && <><Field name="Email" value={form.email} onChange={v => change('email',v)} /><Choice label="Tipo de usuário" value={form.tipo} onChange={v => change('tipo',v)} options={[{value:'Gerente',label:'Gerente'},{value:'Tecnico',label:'Técnico'}]} /></>}
       {modal === 'delete' && <p>Confirma a desativação deste registro? O histórico será preservado.</p>}
       {modal === 'pay' && <><p>Cliente: {selected.Cliente?.Nome}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Diagnóstico: {selected.Diagnostico}</p><p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)}</p><p>Valor total: <strong>{money(Number(selected.ValorMaoObra)+Number(selected.ValorPeca))}</strong></p><Field name="Data" value={form.data} onChange={v => change('data',v)} /><Choice label="Forma de pagamento" value={form.forma} onChange={v => change('forma',v)} options={['Pix','Dinheiro','Cartão de crédito','Cartão de débito','Transferência'].map(value => ({value,label:value}))} /></>}
