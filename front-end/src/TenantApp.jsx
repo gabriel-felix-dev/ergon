@@ -530,7 +530,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
                 {summary.solicitacoesRecentes?.length ? <ul>{summary.solicitacoesRecentes.map(item => <li key={item.Id}><button type="button" className="home-request-link" disabled={busy} onClick={() => openReplies(item)}><span className="home-request-title"><strong>#{item.Id} · {item.Assunto}</strong><span className="badge muted">{item.Status}</span></span><span>{item.Autor}{String(item.IdAutor) === String(user.id) ? ' (você)':''} · {messageDate(item.CriadoEm)}</span>{item.AguardaResposta && <small className="home-request-awaiting">Aguardando sua resposta</small>}</button></li>)}</ul> : <p>Nenhuma solicitação por enquanto.</p>}
               </section>
             </div>
-            <div className="home-request-actions"><button className="button primary" disabled={busy} onClick={() => { go('solicitacoes'); setRequestShortcut('create') }}>Nova solicitação</button><button className="button secondary" disabled={busy} onClick={() => go('solicitacoes',{status:'abertas'})}>Ver pendentes</button><button className="text-button" aria-label="Acessar solicitações" onClick={() => go('solicitacoes')}>Acessar</button></div>
+            <div className="home-request-actions"><button className="button primary" disabled={busy} onClick={() => { go('solicitacoes'); setRequestShortcut('create') }}>Nova solicitação</button><button className="button secondary" disabled={busy} onClick={() => go('solicitacoes',{status:'abertas'})}>Ver pendentes</button></div>
           </section>
         </div>
       </>)}
