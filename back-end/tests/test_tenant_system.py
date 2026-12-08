@@ -193,6 +193,17 @@ class TenantSystemTest(unittest.TestCase):
         self.req('POST',f'/operacao/solicitacoes/{rid}/respostas',self.manager,{'mensagem':'Obrigado'},201)
         self.assertEqual(self.req('GET','/operacao/resumo',self.manager,expected=200)[1]['atualizadasSolicitacoes'],0)
 
+    def test_request_default_filter_includes_closed_and_history_remains_readable(self):
+        done = self.req('POST','/operacao/solicitacoes',self.tech,{'Assunto':'Concluída','Descricao':'Teste'},201)[1]
+        self.req('POST',f'/operacao/solicitacoes/{done["Id"]}/respostas',self.manager,{'mensagem':'Resolvido'},201)
+        self.req('PUT',f'/operacao/solicitacoes/{done["Id"]}',self.manager,{'Status':'Concluída'},200)
+        self.req('POST','/operacao/solicitacoes',self.tech,{'Assunto':'Aberta','Descricao':'Teste'},201)
+        self.assertEqual(self.req('GET','/operacao/solicitacoes?pagina=1',self.tech,expected=200)[1]['total'],2)
+        self.assertEqual(len(self.req('GET','/operacao/solicitacoes?status=abertas',self.tech,expected=200)[1]),1)
+        self.req('POST',f'/operacao/solicitacoes/{done["Id"]}/respostas',self.tech,{'mensagem':'Nova'},409)
+        detail = self.req('GET',f'/operacao/solicitacoes/{done["Id"]}',self.tech,expected=200)[1]
+        self.assertEqual(detail['Respostas'][0]['Mensagem'],'Resolvido')
+
     def test_pagination_search_and_totals_remain_tenant_scoped(self):
         with transaction() as c:
             execute(c, '''INSERT INTO public."Solicitacao" ("IdAssistenciaTecnica","IdAutor","Assunto","Descricao")
@@ -412,6 +423,20 @@ class TenantSystemTest(unittest.TestCase):
         self.assertIn('1 OS',result['resposta'])
         self.req('POST','/operacao/chat',self.tech,{'mensagem':'Qual é o saldo financeiro?'},403)
         self.req('POST','/operacao/chat',self.manager,{'mensagem':'saldo financeiro'},200)
+
+    def test_off_topic_chat_returns_suggestions_without_loading_data_or_calling_ai(self):
+        with patch.dict(os.environ,{'CHATBOT_API_KEY':'fake-test-key','CHATBOT_MODEL':'test-model'}), \
+             patch('chatbot.answer') as answer, patch('tenant_services.overview') as overview, \
+             patch('tenant_services.listing') as listing, patch('tenant_services.dashboard') as dashboard:
+            for token in (self.manager,self.tech):
+                result = self.req('POST','/operacao/chat',token,{'mensagem':'Quais os planetas do sistema solar?'},200)[1]
+                self.assertEqual(result['modo'],'orientacao')
+                self.assertIn('Não posso responder',result['resposta'])
+                self.assertGreaterEqual(len(result['sugestoes']),3)
+                if token == self.tech:
+                    self.assertNotIn('financeiro',str(result['sugestoes']))
+            answer.assert_not_called(); overview.assert_not_called(); listing.assert_not_called(); dashboard.assert_not_called()
+            self.req('POST','/operacao/chat',self.tech,{'mensagem':'Qual é o saldo financeiro?'},403)
 
     def test_stock_and_customer_os_rollback_on_email_failure(self):
         from services import RuleError

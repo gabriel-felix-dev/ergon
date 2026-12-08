@@ -11,6 +11,7 @@ test('prefetch and navigation share the same default page key', () => {
   const path=tenantPath('solicitacoes',{period,employee:'3',searchTerm:"Peça 100% ' "})
   assert.equal(new URLSearchParams(path.split('?')[1]).get('busca'),"Peça 100% ' ")
   assert.equal(new URLSearchParams(path.split('?')[1]).get('usuario'),'3')
+  assert.equal(new URLSearchParams(path.split('?')[1]).get('status'),'todos')
   assert.equal(tenantPath('chat',{period}),null)
 })
 

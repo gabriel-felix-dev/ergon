@@ -17,7 +17,7 @@ const labels = { os:'Ordens de serviço',clientes:'Clientes',solicitacoes:'Solic
     page.on('pageerror', e => errors.push(e.message))
     page.on('request', r => { if(r.url().includes('/api/')) requests.push({path:new URL(r.url()).pathname,method:r.method()}) })
     await page.goto(base)
-    await page.locator('main[data-view="inicio"][aria-busy="false"] .metrics').waitFor({timeout:60000})
+    await page.locator('main[data-view="inicio"][aria-busy="false"] .home-panels').waitFor({timeout:60000})
     // A fase de preparação é registrada separadamente do tempo de clique.
     const prepareStart = Date.now()
     await page.waitForLoadState('networkidle')

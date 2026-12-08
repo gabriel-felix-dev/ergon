@@ -647,6 +647,11 @@ a {
   flex-wrap:wrap
 }
 
+.row-actions { display:flex; gap:8px; align-items:center }
+.icon-action { display:inline-flex; align-items:center; justify-content:center; padding:9px; min-width:40px; min-height:40px }
+.icon-action svg { display:block; flex-shrink:0 }
+.icon-action:disabled { opacity:.4; cursor:not-allowed }
+
 .helper {
   font-size:.78rem;
   color:#8997a4

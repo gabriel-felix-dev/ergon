@@ -1,0 +1,105 @@
+// Requer tenant-flow.cjs e qa-forms.cjs no banco LOCAL descartável.
+const { chromium, expect } = require(process.env.PLAYWRIGHT_MODULE || 'playwright/test')
+const fs = require('node:fs')
+const path = require('node:path')
+const base = process.env.ERGON_TEST_URL || 'http://127.0.0.1:5176'
+if (!['localhost','127.0.0.1'].includes(new URL(base).hostname)) throw Error('Use somente o servidor LOCAL de testes')
+const output = path.resolve(__dirname,'../../temp/tenant-verification')
+
+;(async () => {
+  const browser = await chromium.launch({headless:true,...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH}:{})})
+  const page = await browser.newPage({viewport:{width:1440,height:1000},locale:'pt-BR'})
+  const errors = []
+  page.on('pageerror',error => errors.push(error.message))
+  const nav = async name => {
+    await page.getByRole('navigation').getByRole('button',{name,exact:true}).click()
+    await expect(page.locator('main')).toHaveAttribute('aria-busy','false')
+  }
+  const login = async email => {
+    await page.goto(base)
+    await page.getByLabel('Tipo de acesso').selectOption('assistencia')
+    await page.getByLabel('Email',{exact:true}).fill(email)
+    await page.getByLabel('Senha',{exact:true}).fill('Teste1!a')
+    await page.getByRole('button',{name:'Entrar no sistema'}).click()
+    await expect(page.locator('.home-panels')).toBeVisible()
+  }
+  const logout = async () => {
+    await page.getByLabel('Abrir menu do usuário').click()
+    await page.getByRole('button',{name:'Sair',exact:true}).click()
+    await expect(page.getByRole('heading',{name:'Acesse sua conta'})).toBeVisible()
+  }
+  const screenshot = name => page.screenshot({path:path.join(output,name+'.png'),fullPage:true})
+  const checkHome = async manager => {
+    await expect(page.locator('.home-panels > section')).toHaveCount(2)
+    await expect(page.locator('.home-workload')).toHaveCount(manager ? 1:0)
+    await expect(page.locator('.home-count')).toHaveCount(manager ? 0:1)
+    await expect(page.locator('.home-request-counts')).toContainText('Novas')
+    await expect(page.locator('.home-request-counts')).toContainText('Atualizações')
+    const [left,right] = await Promise.all([page.locator('.home-panel').nth(0).boundingBox(),page.locator('.home-panel').nth(1).boundingBox()])
+    expect(Math.abs(left.y-right.y)).toBeLessThan(1)
+    expect(Math.abs(left.height-right.height)).toBeLessThan(1)
+    await screenshot(manager ? '18-inicio-gerente':'19-inicio-tecnico')
+    await page.setViewportSize({width:390,height:844})
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    const panels = page.locator('.home-panel')
+    expect((await panels.nth(1).boundingBox()).y).toBeGreaterThan((await panels.nth(0).boundingBox()).y)
+    await screenshot(manager ? '18-inicio-gerente-celular':'19-inicio-tecnico-celular')
+    await page.setViewportSize({width:1440,height:1000})
+  }
+  try {
+    fs.mkdirSync(output,{recursive:true})
+    await login('gerente1@test.local')
+    await checkHome(true)
+    await page.getByRole('button',{name:'Acessar ordens de serviço',exact:true}).click()
+    await expect(page.locator('main')).toHaveAttribute('data-view','os')
+    await nav('Relatórios')
+    const month = page.getByLabel('Período', {exact:true})
+    await month.fill('2026-12')
+    await page.getByRole('button',{name:'Próximo mês',exact:true}).click()
+    await expect(month).toHaveValue('2027-01')
+    await page.getByRole('button',{name:'Mês anterior',exact:true}).click()
+    await expect(month).toHaveValue('2026-12')
+    await expect(page.locator('.report-export-card')).toHaveCount(5)
+    await screenshot('20-relatorios')
+    for (const format of ['PDF','CSV']) {
+      const downloaded = page.waitForEvent('download')
+      await page.getByRole('button',{name:`Exportar Receitas em ${format}`,exact:true}).click()
+      const download = await downloaded
+      const target = path.join(output,`receitas-navegador.${format.toLowerCase()}`)
+      await download.saveAs(target)
+      const content = fs.readFileSync(target)
+      expect(content.length).toBeGreaterThan(100)
+      if (format === 'PDF') expect(content.subarray(0,5).toString()).toBe('%PDF-')
+      else expect(content.toString('utf8')).toContain('Valor')
+    }
+    await nav('Assistente')
+    await page.getByLabel('Mensagem ao assistente').fill('Conte uma piada sobre planetas')
+    await page.getByRole('button',{name:'Enviar',exact:true}).click()
+    await expect(page.locator('.chat-message.assistant').last()).toContainText('Não posso responder')
+    await expect(page.locator('.chat-suggestions button')).toHaveCount(4)
+    await screenshot('21-assistente-escopo')
+    const suggestion = page.locator('.chat-suggestions button').first()
+    const text = await suggestion.textContent()
+    await suggestion.click()
+    await expect(page.getByLabel('Mensagem ao assistente')).toHaveValue(text)
+    await page.getByRole('button',{name:'Enviar',exact:true}).click()
+    await expect(page.locator('.chat-message.assistant')).toHaveCount(2)
+    await expect(page.locator('.chat-message.assistant').last()).toContainText('OS')
+    await logout()
+    await login('tecnico1@test.local')
+    await checkHome(false)
+    await nav('Relatórios')
+    await expect(page.locator('.report-export-card')).toHaveCount(2)
+    await expect(page.getByRole('button',{name:'Exportar Receitas em PDF',exact:true})).toHaveCount(0)
+    await nav('Assistente')
+    await page.getByLabel('Mensagem ao assistente').fill('Qual a capital da França?')
+    await page.getByRole('button',{name:'Enviar',exact:true}).click()
+    await expect(page.locator('.chat-suggestions button')).toHaveCount(3)
+    expect(errors).toEqual([])
+    console.log('Relatórios PDF/CSV, permissões, assistente e início por perfil: OK')
+  } catch(error) {
+    await screenshot('reports-assistant-home-failure')
+    console.error({errors,alerts:await page.locator('.alert').allTextContents()})
+    throw error
+  } finally { await browser.close() }
+})().catch(error => {console.error(error);process.exitCode=1})

@@ -24,7 +24,7 @@ if (!['localhost','127.0.0.1'].includes(new URL(base).hostname)) throw Error('Us
       await page.getByLabel('Email',{exact:true}).fill(email)
       await page.getByLabel('Senha',{exact:true}).fill('Teste1!a')
       await page.getByRole('button',{name:'Entrar no sistema'}).click()
-      await expect(page.locator('.metrics')).toBeVisible()
+      await expect(page.locator('.home-panels')).toBeVisible()
     }
     await login('gerente1@test.local')
     const reads = []

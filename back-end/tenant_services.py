@@ -165,7 +165,7 @@ def listing(user, resource, filters):
         raise RuleError('Filtro de situação inválido')
     if active != 'todos':
         where += ' AND r."Ativo"=%s'; args.append(active == 'ativos')
-    status = filters.get('status', 'todos' if resource == 'os' else 'abertas')
+    status = filters.get('status', 'todos')
     if resource in ('os', 'solicitacoes'):
         if status == 'abertas':
             where += ' AND r."Status" NOT IN (\'Concluída\',\'Cancelada\',\'Paga\')'
@@ -733,11 +733,24 @@ def profile(user, data=None, remove=False, send_link=None):
 
 
 def chat(user, data):
-    """Consultas determinísticas aos dados autorizados, sem enviar dados a terceiros."""
+    """Consultas autorizadas do Ergon, com IA opcional e recusa de outros assuntos."""
     if user['tipo'] not in ('Gerente','Tecnico'):
         raise RuleError('Acesso não permitido', 403)
     premium(user)
-    question = required(data, 'mensagem', 1000).lower()
+    question = required(data, 'mensagem', 1000)
+    from chatbot import question_topic
+    topic = question_topic(question)
+    suggestions = ['Quantas OS estão abertas?', 'Quais solicitações posso consultar?', 'Como está o estoque?']
+    if user['tipo'] == 'Gerente':
+        suggestions.append('Como está o financeiro do mês?')
+    if topic is None:
+        return {'resposta':'Só posso ajudar com informações e ações do Ergon. Não posso responder a assuntos fora do sistema. Escolha uma das consultas abaixo para continuar.',
+                'sugestoes':suggestions, 'fonte':'Orientações sobre o Ergon', 'modo':'orientacao'}
+    if topic == 'financeiro':
+        manager(user)
+    if topic == 'ajuda':
+        return {'resposta':'Posso ajudar a consultar OSs, solicitações e estoque. Use o menu para cadastrar ou atualizar os registros permitidos ao seu perfil. Escolha uma consulta para começar.',
+                'sugestoes':suggestions, 'fonte':'Orientações sobre o Ergon', 'modo':'orientacao'}
     from config import setting
     if setting('CHATBOT_API_KEY') and setting('CHATBOT_MODEL'):
         from chatbot import answer
@@ -747,17 +760,17 @@ def chat(user, data):
         if user['tipo'] == 'Gerente':
             context['financeiroDoMes'] = dashboard(user, {})
         return {'resposta':answer(data['mensagem'], context), 'fonte':'Dados atuais da assistência, limitados ao seu perfil', 'modo':'ia'}
-    if any(word in question for word in ('receita','despesa','saldo','financeiro','faturamento')):
+    if topic == 'financeiro':
         manager(user)
         report = dashboard(user, {})
         text = f'Neste mês: receitas R$ {report["receitas"]:.2f}; despesas R$ {report["despesas"]:.2f}; saldo R$ {report["saldo"]:.2f}.'
-    elif any(word in question for word in ('peça','peca','estoque')):
+    elif topic == 'estoque':
         rows = listing(user, 'pecas', {})
         text = 'Estoque ativo: ' + ('; '.join(f'{r["Nome"]}: {r["Quantidade"]} unidade(s)' for r in rows[:30]) or 'nenhuma peça cadastrada.')
-    elif any(word in question for word in ('solicita','pedido')):
+    elif topic == 'solicitacoes':
         rows = listing(user, 'solicitacoes', {})
-        text = f'Você pode consultar {len(rows)} solicitação(ões) aberta(s). ' + '; '.join(f'#{r["Id"]} {r["Assunto"]}: {r["Status"]}' for r in rows[:15])
-    elif any(word in question for word in ('ordem','ordens','os','atendimento','resumo')):
+        text = f'Você pode consultar {len(rows)} solicitação(ões). ' + '; '.join(f'#{r["Id"]} {r["Assunto"]}: {r["Status"]}' for r in rows[:15])
+    elif topic == 'os':
         report = overview(user)
         text = f'Há {report["osAbertas"]} OS(s) aberta(s) no seu acesso. ' + '; '.join(f'{key}: {value}' for key,value in report['porStatus'].items())
     else:

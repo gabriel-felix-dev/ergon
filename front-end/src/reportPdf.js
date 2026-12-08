@@ -1,0 +1,69 @@
+import { jsPDF } from 'jspdf'
+import { autoTable } from 'jspdf-autotable'
+
+const money = value => Number(value || 0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+const date = value => value ? String(value).slice(0,10).split('-').reverse().join('/') : '-'
+const definitions = {
+  os: {title:'Ordens de serviço',wide:true,columns:[['Id','Número'],['IdCliente','Cliente'],['IdResponsavel','Responsável'],['Status','Status'],['DataRecebimento','Recebimento'],['DataPrevista','Previsão'],['DataConclusao','Conclusão'],['ValorPeca','Peças'],['ValorMaoObra','Mão de obra'],['Total','Total']]},
+  solicitacoes: {title:'Solicitações',wide:true,columns:[['Id','Número'],['Assunto','Assunto'],['Descricao','Descrição'],['Status','Status'],['IdAutor','Autor'],['IdDestinatario','Destinatário']]},
+  receitas: {title:'Receitas',financial:true,columns:[['Nome','Nome'],['Descricao','Descrição'],['Valor','Valor'],['Data','Data'],['Ativo','Situação']]},
+  despesas: {title:'Despesas',financial:true,columns:[['Nome','Nome'],['Descricao','Descrição'],['Valor','Valor'],['Data','Data'],['Ativo','Situação']]},
+  fornecedores: {title:'Fornecedores',columns:[['Nome','Nome'],['Email','Email'],['Telefone','Telefone'],['Ativo','Situação']]},
+}
+
+export function createReportPdf(resource, rows, {company='',period='',references={},now=new Date()} = {}) {
+  const definition = definitions[resource]
+  if (!definition) throw Error('Relatório não disponível')
+  const doc = new jsPDF({orientation:definition.wide ? 'landscape':'portrait',unit:'mm',format:'a4',compress:true})
+  const width = doc.internal.pageSize.getWidth(), height = doc.internal.pageSize.getHeight(), margin = 14
+  const clean = value => String(value ?? '-').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'')
+  const cell = (row,key) => {
+    const value = row[key]
+    if (key === 'Total') return money(Number(row.ValorMaoObra)+Number(row.ValorPeca))
+    if (key.startsWith('Valor')) return money(value)
+    if (key.startsWith('Data')) return date(value)
+    if (key === 'Ativo') return value ? 'Ativo':'Inativo'
+    if (key === 'Status' && resource === 'os' && value === 'Concluída') return 'Concluída - aguardando pagamento'
+    const source = {IdCliente:'clientes',IdResponsavel:'usuarios',IdAutor:'usuarios',IdDestinatario:'usuarios'}[key]
+    if (source) return references[source]?.find(item => String(item.Id) === String(value))?.Nome || (value ? `#${value}`:'Gerentes')
+    return clean(value || '-')
+  }
+  doc.setProperties({title:`Ergon - ${definition.title}`,author:company || 'Ergon',creator:'Ergon'})
+  doc.setFont('helvetica','normal'); doc.setFontSize(10)
+  const companyLines = doc.splitTextToSize(clean(company || 'Ergon'),width-margin*2)
+  const metadataY = 25+companyLines.length*4
+  const tableY = metadataY+15
+  const issued = now.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
+  const total = definition.financial ? money(rows.reduce((sum,row) => sum+Math.round(Number(row.Valor || 0)*100),0)/100) : null
+  const header = () => {
+    doc.setFillColor(18,171,157);doc.rect(0,0,width,3,'F')
+    doc.setTextColor(22,38,59);doc.setFont('helvetica','bold');doc.setFontSize(18)
+    doc.text(`Ergon - ${definition.title}`,margin,17)
+    doc.setFont('helvetica','normal');doc.setFontSize(10)
+    doc.text(companyLines,margin,25)
+    doc.setFontSize(9);doc.setTextColor(83,103,119)
+    doc.text(`Emitido em ${issued}`,margin,metadataY)
+    doc.text(`${rows.length} registro(s) autorizado(s)${definition.financial ? ` | Período: ${period.split('-').reverse().join('/')}`:''}${total ? ` | Total: ${total}`:''}`,margin,metadataY+5)
+  }
+  autoTable(doc,{
+    startY:tableY,margin:{top:tableY,right:margin,bottom:18,left:margin},
+    head:[definition.columns.map(([,label]) => label)],
+    body:rows.map(row => definition.columns.map(([key]) => cell(row,key))),
+    styles:{font:'helvetica',fontSize:definition.wide ? 8:9,cellPadding:3,overflow:'linebreak',valign:'top',lineColor:[228,235,240],lineWidth:.1},
+    headStyles:{fillColor:[16,43,64],textColor:255,fontStyle:'bold'},
+    alternateRowStyles:{fillColor:[245,248,250]},
+    rowPageBreak:'avoid',willDrawPage:header,
+  })
+  const pages = doc.getNumberOfPages()
+  for (let page=1;page<=pages;page++) {
+    doc.setPage(page);doc.setFontSize(8);doc.setFont('helvetica','normal');doc.setTextColor(100,119,132)
+    doc.text('Ergon - dados acessíveis ao perfil autenticado',margin,height-9)
+    doc.text(`Página ${page} / ${pages}`,width-margin,height-9,{align:'right'})
+  }
+  return doc
+}
+
+export function downloadReportPdf(resource, rows, context) {
+  const suffix = definitions[resource]?.financial ? context.period : new Date().toLocaleDateString('en-CA')
+  createReportPdf(resource,rows,context).save(`ergon-${resource}-${suffix}.pdf`)
+}

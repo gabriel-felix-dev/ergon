@@ -1,6 +1,9 @@
 import React from 'react'
 
 const paths = {
+  previous: 'M15 5l-7 7 7 7',
+  next: 'M9 5l7 7-7 7',
+  edit: 'M16 3l5 5-12 12-6 1 1-6L16 3ZM13 6l5 5',
   close: 'M6 6l12 12M18 6 6 18',
   details: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
   attendance: 'M8 3h8v4H8zM8 5H5v16h14V5h-3M8 12h8M8 16h5',
