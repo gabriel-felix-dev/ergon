@@ -56,8 +56,8 @@
 .home-workload li,.home-workload-total { display:grid; grid-template-columns:minmax(0,1fr) minmax(40px,1fr) 28px; gap:12px; align-items:center }
 .home-workload-total { border-top:1px solid #e7edf1; padding-top:12px; margin-top:14px }
 .home-workload-total > strong:last-child { grid-column:3; text-align:right }
-.home-employee-link { border:0; background:none; padding:0; text-align:left; color:inherit; font:inherit; cursor:pointer; overflow-wrap:anywhere }
-.home-employee-link:hover { color:#108c81; text-decoration:underline }
+.home-employee-link { border:0; background:none; padding:0; text-align:left; color:#16263b; font:inherit; font-size:.9rem; font-weight:700; cursor:pointer; overflow-wrap:anywhere }
+.home-employee-link:hover { color:#008f86 }
 .home-employee-link:focus-visible { outline:2px solid #16a99c; outline-offset:4px; border-radius:2px }
 .home-workload strong { color:#16263b; text-align:right }
 .home-workload-bar { height:8px; overflow:hidden; border-radius:4px; background:#e9eef1 }
