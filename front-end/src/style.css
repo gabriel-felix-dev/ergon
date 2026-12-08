@@ -277,6 +277,7 @@ a {
   align-items:center;
   gap:10px;
   list-style:none;
+  min-width:200px;
   padding:7px 12px;
   border:1px solid #e3e9ee;
   border-radius:10px;
@@ -297,8 +298,7 @@ a {
   right:0;
   top:calc(100% + 6px);
   z-index:5;
-  width:max-content;
-  min-width:100%;
+  width:100%;
   max-width:calc(100vw - 32px);
   padding:7px;
   background:white;
@@ -1263,6 +1263,13 @@ td small {
   }
   .user-menu .user-menu-identity {
     display:none
+  }
+  .user-menu details summary {
+    min-width:0
+  }
+  .user-menu .dropdown {
+    width:max-content;
+    min-width:100%
   }
   .tenant-shell .user-menu .dropdown {
     left:0;
