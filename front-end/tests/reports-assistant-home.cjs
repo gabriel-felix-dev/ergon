@@ -32,6 +32,8 @@ const output = path.resolve(__dirname,'../../temp/tenant-verification')
   const checkHome = async manager => {
     await expect(page.locator('.home-panels > section')).toHaveCount(2)
     await expect(page.locator('.home-workload')).toHaveCount(manager ? 1:0)
+    await expect(page.locator('.home-workload-total')).toHaveCount(manager ? 1:0)
+    if (manager) await expect(page.locator('.home-workload')).toContainText('gerente1 (você)')
     await expect(page.locator('.home-metrics')).toHaveCount(0)
     await expect(page.locator('.home-count')).toHaveCount(manager ? 0:1)
     await expect(page.locator('.home-request-counts')).toContainText('Novas')

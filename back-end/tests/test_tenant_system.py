@@ -75,6 +75,14 @@ class TenantSystemTest(unittest.TestCase):
         self.req('GET',f'/operacao/os/{oid}',self.tech,expected=200)
         self.req('GET',f'/operacao/os/{oid}',self.tech2,expected=404)
         self.req('PUT',f'/operacao/os/{oid}',self.tech,{'IdResponsavel':4},403)
+        # Identifique por ID mesmo quando dois funcionários têm o mesmo nome.
+        with transaction() as c:
+            execute(c, '''UPDATE public."GerenteAssistencia" SET "Nome"='gerente1' WHERE "Id"=4''')
+        summary = self.req('GET','/operacao/resumo',self.manager,expected=200)[1]
+        self.assertEqual({r['Id'] for r in summary['porResponsavel']},{1,3,4})
+        self.assertEqual(sum(r['Quantidade'] for r in summary['porResponsavel']),1)
+        technical_summary = self.req('GET','/operacao/resumo',self.tech,expected=200)[1]
+        self.assertEqual([r['Id'] for r in technical_summary['porResponsavel']],[3])
 
     def test_cross_tenant_foreign_keys_and_rollback(self):
         order = self.order()

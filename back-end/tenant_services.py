@@ -620,7 +620,7 @@ def _overview(c, user, financial_period=None):
         args.extend(device_args)
     else:
         projections.append('''(SELECT COALESCE(json_agg(items), '[]'::json) FROM (
-            SELECT f."Nome", COUNT(o."Id") AS "Quantidade"
+            SELECT f."Id", f."Nome", COUNT(o."Id") AS "Quantidade"
             FROM public."GerenteAssistencia" f LEFT JOIN public."OrdemServico" o ON o."IdResponsavel"=f."Id"
             AND o."IdAssistenciaTecnica"=f."IdAssistenciaTecnica" AND o."Ativo" AND o."Status" NOT IN ('Concluída','Cancelada','Paga')
             WHERE f."IdAssistenciaTecnica"=%s AND f."Ativo" AND (%s OR f."Id"=%s)

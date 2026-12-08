@@ -45,7 +45,9 @@
 .home-panel-content { display:flex; flex:1; flex-direction:column; justify-content:center; min-width:0; margin-bottom:20px }
 .home-caption { text-align:center; font-size:.85rem; margin:0 0 18px }
 .home-workload { display:flex; flex-direction:column; gap:12px; list-style:none; padding:0; margin:0; color:#6e7d8e }
-.home-workload li { display:grid; grid-template-columns:minmax(0,1fr) minmax(40px,1fr) 28px; gap:12px; align-items:center }
+.home-workload li,.home-workload-total { display:grid; grid-template-columns:minmax(0,1fr) minmax(40px,1fr) 28px; gap:12px; align-items:center }
+.home-workload-total { border-top:1px solid #e7edf1; padding-top:12px; margin-top:14px }
+.home-workload-total > strong:last-child { grid-column:3; text-align:right }
 .home-workload li > span { overflow-wrap:anywhere }
 .home-workload strong { color:#16263b; text-align:right }
 .home-workload-bar { height:8px; overflow:hidden; border-radius:4px; background:#e9eef1 }

@@ -470,6 +470,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
   const canReply = selected?.Ativo && !['Concluída','Cancelada'].includes(selected.Status)
   const canCreate = view !== 'usuarios' && !(client && view === 'os') && !(view === 'pecas' && !manager)
   const filtered = rows
+  const workloadTotal = (summary?.porResponsavel || []).reduce((total,row) => total + Number(row.Quantidade),0)
   const movePeriod = direction => {
     const [year,month] = period.split('-').map(Number)
     const date = new Date(year,month - 1 + direction,1)
@@ -490,8 +491,8 @@ export default function TenantApp({ session, onLogout, onSession }) {
       {view === 'inicio' && summary && (client ? <><div className="metrics"><div className="metric"><span>OS EM ABERTO</span><strong>{summary.osAbertas}</strong></div><div className="metric"><span>DISPOSITIVOS</span><strong>{summary.dispositivos}</strong></div></div><div className="split"><section className="panel"><h2>Seus atendimentos</h2><button className="button primary" onClick={() => go('os')}>Acessar ordens de serviço</button></section><section className="panel"><h2>Seus dispositivos</h2><p>Consulte ou cadastre seus dispositivos.</p><button className="button secondary" onClick={() => go('dispositivos')}>Acessar</button></section></div></> : <>
         <div className="home-panels">
           <section className="panel home-panel" aria-label="Resumo de ordens de serviço"><h2>Ordens de serviço</h2>
-            <div className="home-panel-content"><p className="home-caption">{manager ? 'Em aberto por responsável':'Em aberto sob sua responsabilidade'}</p>
-              {manager ? <ul className="home-workload">{summary.porResponsavel?.map((row,index) => <li key={index}><span>{row.Nome}</span><div className="home-workload-bar" role="meter" aria-label={`OS de ${row.Nome}`} aria-valuemin={0} aria-valuemax={Math.max(1,...summary.porResponsavel.map(item => item.Quantidade))} aria-valuenow={row.Quantidade}><span style={{width:`${row.Quantidade / Math.max(1,...summary.porResponsavel.map(item => item.Quantidade)) * 100}%`}} /></div><strong>{row.Quantidade}</strong></li>)}</ul> : <strong className="home-count">{summary.osAbertas}</strong>}
+            <div className="home-panel-content">{!manager && <p className="home-caption">Em aberto sob sua responsabilidade</p>}
+              {manager ? <div><ul className="home-workload">{summary.porResponsavel?.map(row => <li key={row.Id}><span>{employeeLabel(row)}</span><div className="home-workload-bar" role="meter" aria-label={`OS de ${employeeLabel(row)}`} aria-valuemin={0} aria-valuemax={Math.max(1,...summary.porResponsavel.map(item => item.Quantidade))} aria-valuenow={row.Quantidade}><span style={{width:`${row.Quantidade / Math.max(1,...summary.porResponsavel.map(item => item.Quantidade)) * 100}%`}} /></div><strong>{row.Quantidade}</strong></li>)}</ul><div className="home-workload-total"><strong>Total</strong><strong>{workloadTotal}</strong></div></div> : <strong className="home-count">{summary.osAbertas}</strong>}
             </div>
             <button className="button primary" aria-label="Acessar ordens de serviço" onClick={() => go('os')}>Acessar</button>
           </section>
