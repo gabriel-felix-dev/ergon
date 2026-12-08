@@ -86,9 +86,9 @@ Pressione `q` para sair do `less`. No editor gráfico, copie o conteúdo inteiro
 
 | Estado do banco | O que executar, nesta ordem |
 | --- | --- |
-| Banco novo e vazio | `script-ergon.sql`, `migracao-001-multi-tenant.sql`, `migracao-002-os-pecas-conclusao.sql`, `migracao-003-preco-unitario-os.sql`, `supabase-hardening.sql` |
-| Já tem as tabelas administrativas, sem a operação multi-tenant | Faça backup e aplique as migrações 001, 002 e 003 uma única vez cada, nessa ordem; aplique também o hardening se ainda não foi aplicado. |
-| Já tem a migração 001 | Faça backup e aplique `migracao-002-os-pecas-conclusao.sql` uma vez, antes de publicar a API atual. Se a tabela `OrdemServicoPeca` já existe, a migração 002 já foi aplicada. Aplique então a migração 003, uma vez, para adicionar `ValorUnitario`. Se essa coluna já existe, preserve o esquema. |
+| Banco novo e vazio | `script-ergon.sql`, `migracao-001-multi-tenant.sql`, `migracao-002-os-pecas-conclusao.sql`, `migracao-003-preco-unitario-os.sql`, `migracao-004-preco-cadastro-peca.sql`, `supabase-hardening.sql` |
+| Já tem as tabelas administrativas, sem a operação multi-tenant | Faça backup e aplique as migrações 001, 002, 003 e 004 uma única vez cada, nessa ordem; aplique também o hardening se ainda não foi aplicado. |
+| Já tem a migração 001 | Faça backup e aplique `migracao-002-os-pecas-conclusao.sql` uma vez, antes de publicar a API atual. Se a tabela `OrdemServicoPeca` já existe, a migração 002 já foi aplicada. Aplique então a migração 003, uma vez, para adicionar `ValorUnitario`. Se essa coluna já existe em `OrdemServicoPeca`, aplique somente a migração 004, que adiciona `ValorUnitario` ao cadastro `Peca`. Se ambas as tabelas já possuem essa coluna, preserve o esquema. |
 
 **Não execute `script-ergon.sql` em banco existente.** A migração 001 usa uma transação e não deve ser repetida depois do sucesso. O hardening pode ser reaplicado no Supabase. Faça backup antes de modificar um banco com dados.
 
@@ -322,7 +322,7 @@ O empacotamento e `/api/health` não comprovam esses fluxos. Não rode testes au
 Preserve `.env.production`, a chave JWT, a conta Cloudflare e os identificadores existentes. Se a instalação era feita em outro computador, transfira os arquivos privados por um meio seguro: eles não vêm no clone do Git.
 
 1. Confira a branch e as alterações locais com `git status`; obtenha a versão desejada sem sobrescrever trabalho pendente.
-2. Faça backup do banco antes de mudanças de esquema. Aplique as migrações ainda pendentes (001, 002 e 003), na ordem, uma vez cada, antes da API nova. A migração 002 preserva os vínculos e os estoques existentes e unifica `Aguardando pagamento` em `Concluída`; a data das conclusões antigas permanece vazia. A migração 003 adiciona preços unitários sem modificar os valores históricos de OS, pagamentos ou estoque.
+2. Faça backup do banco antes de mudanças de esquema. Aplique as migrações ainda pendentes (001, 002, 003 e 004), na ordem, uma vez cada, antes da API nova. A migração 002 preserva os vínculos e os estoques existentes e unifica `Aguardando pagamento` em `Concluída`; a data das conclusões antigas permanece vazia. A migração 003 adiciona preços unitários sem modificar os valores históricos de OS, pagamentos ou estoque. A migração 004 leva preços históricos sem divergência ao cadastro da peça; preços ausentes ou divergentes ficam pendentes de preenchimento. Preços já registrados nas OSs não mudam ao editar o cadastro.
 3. Confira as dependências e a compilação:
 
    ```bash
@@ -401,6 +401,7 @@ psql -h 127.0.0.1 -U ergon_local -d ergon_local -v ON_ERROR_STOP=1 -f data-base/
 psql -h 127.0.0.1 -U ergon_local -d ergon_local -v ON_ERROR_STOP=1 -f data-base/script/migracao-001-multi-tenant.sql
 psql -h 127.0.0.1 -U ergon_local -d ergon_local -v ON_ERROR_STOP=1 -f data-base/script/migracao-002-os-pecas-conclusao.sql
 psql -h 127.0.0.1 -U ergon_local -d ergon_local -v ON_ERROR_STOP=1 -f data-base/script/migracao-003-preco-unitario-os.sql
+psql -h 127.0.0.1 -U ergon_local -d ergon_local -v ON_ERROR_STOP=1 -f data-base/script/migracao-004-preco-cadastro-peca.sql
 ```
 
 Não aplique `supabase-hardening.sql` no PostgreSQL local: ele referencia papéis específicos do Supabase.

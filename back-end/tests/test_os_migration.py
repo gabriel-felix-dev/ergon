@@ -1,4 +1,4 @@
-"""Migração 002 em PostgreSQL LOCAL vazio e descartável ergon_migration_test."""
+"""Migrações de OS e preços em PostgreSQL LOCAL vazio e descartável ergon_migration_test."""
 import os
 from pathlib import Path
 import unittest
@@ -49,3 +49,13 @@ class OrderMigrationTest(unittest.TestCase):
         self.assertEqual(cur.fetchone()[0],150)
         cur.execute('SELECT "Quantidade" FROM public."Peca"')
         self.assertEqual(cur.fetchone()[0],7)
+        cur.execute('''UPDATE public."OrdemServicoPeca" SET "ValorUnitario"=25 WHERE "IdPeca"=1;
+            INSERT INTO public."Peca" ("IdAssistenciaTecnica","Nome","Marca","Modelo","Quantidade")
+            VALUES (1,'Divergente','X','Y',5),(1,'Sem preço','X','Y',3);
+            INSERT INTO public."OrdemServicoPeca" ("IdAssistenciaTecnica","IdOrdemServico","IdPeca","Quantidade","ValorUnitario")
+            VALUES (1,1,2,1,10),(1,2,2,1,20);''')
+        cur.execute((scripts / 'migracao-004-preco-cadastro-peca.sql').read_text(encoding='utf-8'))
+        cur.execute('SELECT "ValorUnitario" FROM public."Peca" ORDER BY "Id"')
+        self.assertEqual([row[0] for row in cur.fetchall()],[25,None,None])
+        cur.execute('SELECT SUM("ValorPeca") FROM public."OrdemServico"')
+        self.assertEqual(cur.fetchone()[0],150)

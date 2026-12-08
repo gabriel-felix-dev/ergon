@@ -31,7 +31,7 @@ const labels = {
 }
 const fieldLabels = {
   Nome: 'Nome', Email: 'Email', Celular: 'Celular', Telefone: 'Telefone', Tipo: 'Tipo', Cpf: 'CPF',
-  Marca: 'Marca', Modelo: 'Modelo', Quantidade: 'Quantidade', IdFornecedor: 'Fornecedor', IdCliente: 'Cliente',
+  Marca: 'Marca', Modelo: 'Modelo', Quantidade: 'Quantidade', ValorUnitario: 'Preço unitário (R$)', IdFornecedor: 'Fornecedor', IdCliente: 'Cliente',
   IdDispositivo: 'Dispositivo', IdResponsavel: 'Responsável', Pecas: 'Peças',
   IdDestinatario: 'Destinatário', Diagnostico: 'Diagnóstico', ValorMaoObra: 'Mão de obra (R$)', ValorPeca: 'Total das peças (R$)',
   DataRecebimento: 'Recebimento', DataPrevista: 'Previsão de conclusão', DataConclusao: 'Conclusão', Status: 'Status', Assunto: 'Assunto',
@@ -40,14 +40,14 @@ const fieldLabels = {
 }
 const fields = {
   clientes: ['Nome','Celular','Email'], dispositivos: ['IdCliente','Marca','Modelo','Tipo'],
-  usuarios: ['Nome','Email','Celular','Tipo','Cpf'], pecas: ['Nome','Marca','Modelo','Quantidade','IdFornecedor'],
+  usuarios: ['Nome','Email','Celular','Tipo','Cpf'], pecas: ['Nome','Marca','Modelo','ValorUnitario','Quantidade','IdFornecedor'],
   fornecedores: ['Nome','Email','Telefone'], receitas: ['Nome','Descricao','Valor','Data'], despesas: ['Nome','Descricao','Valor','Data'],
   os: ['IdCliente','IdDispositivo','IdResponsavel','Diagnostico','Pecas','ValorPeca','ValorMaoObra','DataRecebimento','DataPrevista','Status'],
   solicitacoes: ['Assunto','Descricao','DescricaoPeca','IdDestinatario','Status'],
 }
 const columns = {
   clientes: ['Nome','Email','Celular'], usuarios: ['Nome','Email','Tipo'], dispositivos: ['Marca','Modelo','Tipo','IdCliente'],
-  pecas: ['Nome','Marca','Modelo','Quantidade'], fornecedores: ['Nome','Email','Telefone'],
+  pecas: ['Nome','Marca','Modelo','Quantidade','ValorUnitario'], fornecedores: ['Nome','Email','Telefone'],
   receitas: ['Nome','Valor','Data'], despesas: ['Nome','Valor','Data'], os: ['Id','IdCliente','IdResponsavel','Status','DataPrevista','DataConclusao'],
   solicitacoes: ['Id','Assunto','Status','IdAutor','IdDestinatario'],
 }
@@ -68,7 +68,7 @@ function Field({ name, value, onChange, optional = false, label, disabled = fals
     const types = value && !DEVICE_TYPES.includes(value) ? [...DEVICE_TYPES, value] : DEVICE_TYPES
     return <Choice label={label || 'Tipo'} value={value} onChange={onChange} optional={optional} options={types.map(type => ({ value:type, label:type }))} />
   }
-  const type = name.includes('Email') ? 'email' : name.startsWith('Data') || name === 'Data' ? 'date' : ['Quantidade','Valor','ValorMaoObra','ValorPeca'].includes(name) ? 'number' : 'text'
+  const type = name.includes('Email') ? 'email' : name.startsWith('Data') || name === 'Data' ? 'date' : ['Quantidade','Valor','ValorMaoObra','ValorPeca','ValorUnitario'].includes(name) ? 'number' : 'text'
   return <label className="field"><span>{label || fieldLabels[name] || name}</span>
     {['Diagnostico','Descricao','DescricaoPeca'].includes(name)
       ? <textarea value={value ?? ''} onChange={e => onChange(e.target.value)} required={!optional} maxLength={4000} />
@@ -249,8 +249,17 @@ export default function TenantApp({ session, onLogout, onSession }) {
   }, [modal, auxModal, busy])
 
   const change = (key, value) => setForm(old => ({ ...old, [key]: value }))
+  const withPiecePrices = pieces => {
+    const original = selected?.Pecas || []
+    const unchanged = pieces.length === original.length && pieces.every(piece => original.some(p => String(p.IdPeca) === String(piece.IdPeca) && Number(p.Quantidade) === Number(piece.Quantidade)))
+    return pieces.map(piece => {
+      const previous = original.find(p => String(p.IdPeca) === String(piece.IdPeca))
+      const catalog = options.pecas?.find(p => String(p.Id) === String(piece.IdPeca))
+      return {...piece,ValorUnitario:previous && (previous.ValorUnitario != null || unchanged) ? previous.ValorUnitario : catalog?.ValorUnitario ?? null}
+    })
+  }
   const changePiece = (index, values) => setForm(old => {
-    const pieces = old.Pecas.map((piece,i) => i === index ? {...piece,...values}:piece)
+    const pieces = withPiecePrices(old.Pecas.map((piece,i) => i === index ? {...piece,...values}:piece))
     return {...old,Pecas:pieces,ValorPeca:pieces.some(piece => piece.IdPeca) ? old.ValorPeca:''}
   })
   const choiceOptions = key => {
@@ -263,14 +272,14 @@ export default function TenantApp({ session, onLogout, onSession }) {
   const renderField = key => {
     if (key === 'Pecas') return <div className="order-pieces" key={key}><h3>Peças utilizadas</h3>{(form.Pecas || []).map((piece,index) => <div className="order-piece" key={index}>
       <Choice label={`Peça ${index + 1}`} value={piece.IdPeca} options={[
-        ...(options.pecas || []).map(p => ({value:p.Id,label:`${p.Nome} · ${p.Quantidade} em estoque`})),
+        ...(options.pecas || []).map(p => ({value:p.Id,label:`${p.Nome} · ${p.Quantidade} em estoque${p.ValorUnitario == null ? ' · preço não cadastrado':''}`})),
         ...(!options.pecas?.some(p => String(p.Id) === String(piece.IdPeca)) && piece.IdPeca ? [{value:piece.IdPeca,label:piece.Nome || `Peça #${piece.IdPeca} (inativa)`}] : []),
       ].filter(p => String(p.value) === String(piece.IdPeca) || !form.Pecas.some(other => String(other.IdPeca) === String(p.value)))} onChange={value => changePiece(index,{IdPeca:value})} />
       <label className="field"><span>Quantidade</span><input aria-label={`Quantidade da peça ${index + 1}`} type="number" min="1" max="2147483647" step="1" required value={piece.Quantidade} onChange={e => changePiece(index,{Quantidade:e.target.value})} /></label>
-      <label className="field"><span>Preço unitário (R$)</span><input aria-label={`Preço unitário da peça ${index + 1} (R$)`} type="number" min="0" max="9999999999.99" step="0.01" required={piece.ValorUnitario !== null} disabled={!piece.IdPeca} value={piece.ValorUnitario ?? ''} onChange={e => changePiece(index,{ValorUnitario:e.target.value})} /></label>
-      <button type="button" className="button secondary" aria-label={`Remover peça ${index + 1}`} onClick={() => setForm(old => { const pieces = old.Pecas.filter((_,i) => i !== index); return {...old,Pecas:pieces,ValorPeca:pieces.some(p => p.IdPeca) ? old.ValorPeca:''} })}>Remover</button>
-      <p className="order-piece-subtotal">{piece.ValorUnitario == null || piece.ValorUnitario === '' ? 'Informe o preço unitário para calcular o subtotal.' : <>Subtotal: <strong>{money(pieceSubtotal(piece))}</strong></>}</p>
-    </div>)}<div className="order-piece-actions"><button type="button" className="button secondary" onClick={() => change('Pecas',[...(form.Pecas || []),{IdPeca:'',Quantidade:1,ValorUnitario:''}])}>Adicionar peça</button><button type="button" className="text-button" onClick={() => openAux('solicitacoes')}>Solicitar peça aos gerentes</button></div></div>
+      <label className="field"><span>Preço unitário (R$)</span><input aria-label={`Preço unitário da peça ${index + 1} (R$)`} type="number" step="0.01" readOnly value={piece.ValorUnitario ?? ''} /></label>
+      <button type="button" className="button secondary" aria-label={`Remover peça ${index + 1}`} onClick={() => setForm(old => { const pieces = withPiecePrices(old.Pecas.filter((_,i) => i !== index)); return {...old,Pecas:pieces,ValorPeca:pieces.some(p => p.IdPeca) ? old.ValorPeca:''} })}>Remover</button>
+      <p className="order-piece-subtotal">{piece.ValorUnitario == null || piece.ValorUnitario === '' ? (piece.IdPeca ? 'Preço não informado. Confira o cadastro da peça.':'Selecione a peça para preencher o preço automaticamente.') : <>Subtotal: <strong>{money(pieceSubtotal(piece))}</strong></>}</p>
+    </div>)}<div className="order-piece-actions"><button type="button" className="button secondary" onClick={() => change('Pecas',withPiecePrices([...(form.Pecas || []),{IdPeca:'',Quantidade:1,ValorUnitario:null}]))}>Adicionar peça</button><button type="button" className="text-button" onClick={() => openAux('solicitacoes')}>Solicitar peça aos gerentes</button></div></div>
     if (view === 'os' && key === 'ValorPeca') return <label className="field" key={key}><span>{fieldLabels[key]}</span><input type="number" step="0.01" readOnly value={piecesValue(form,selected)} /></label>
     if (view === 'solicitacoes' && key === 'Status' && !selected) return null
     if (view === 'solicitacoes' && key === 'DescricaoPeca' && !selected?.DescricaoPeca) return null
@@ -303,7 +312,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
     <section className="order-form-section">
       {renderField('Pecas')}
       <div className="form-grid">{['ValorPeca','ValorMaoObra'].map(renderField)}</div>
-      {selected?.Pecas?.some(piece => piece.ValorUnitario === null) && <p className="helper">Os preços unitários antigos não foram registrados. O total anterior de {money(selected.ValorPeca)} será mantido; informe o preço de todas as peças para recalculá-lo.</p>}
+      {selected?.Pecas?.some(piece => piece.ValorUnitario === null) && <p className="helper">Os preços unitários antigos não foram registrados. O total anterior de {money(selected.ValorPeca)} será mantido. Ao alterar peças ou quantidades, os preços pendentes serão preenchidos pelo cadastro das peças.</p>}
       {selected && !selected.Pecas?.length && Number(selected.ValorPeca) > 0 && <p className="helper">Total anterior: {money(selected.ValorPeca)}. Ao adicionar peças, inclua todos os itens cobrados: o total será substituído pela soma dos seus preços e quantidades.</p>}
     </section>
     <section className="order-form-section">
@@ -312,7 +321,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
     </section>
   </div>
   const openNew = () => {
-    openModal('edit',null,{ Status:'Em aberto', ValorMaoObra:'', ValorPeca:'', Pecas:[], Quantidade:'0', Data:today(), DataRecebimento:today(), DataPrevista:today(), IdCliente: client ? options.clientes?.[0]?.Id : '', IdResponsavel: manager && options.usuarios?.length === 1 ? user.id : '' })
+    openModal('edit',null,{ Status:'Em aberto', ValorMaoObra:'', ValorPeca:'', ValorUnitario:'', Pecas:[], Quantidade:'0', Data:today(), DataRecebimento:today(), DataPrevista:today(), IdCliente: client ? options.clientes?.[0]?.Id : '', IdResponsavel: manager && options.usuarios?.length === 1 ? user.id : '' })
   }
   const open = async row => {
     const detail = await run(() => request(`/${view}/${row.Id}`))
@@ -322,7 +331,10 @@ export default function TenantApp({ session, onLogout, onSession }) {
     event.preventDefault()
     const ticket = modalState.ticket()
     const payload = { ...form }
-    if (view === 'os') payload.ValorPeca = piecesValue(form,selected)
+    if (view === 'os') {
+      payload.ValorPeca = piecesValue(form,selected)
+      payload.Pecas = (form.Pecas || []).map(({IdPeca,Quantidade}) => ({IdPeca,Quantidade}))
+    }
     if (view === 'solicitacoes' && !selected) delete payload.Status
     if (view === 'clientes' && !selected) Object.assign(payload, { nome:form.Nome, email:form.Email, confirmacaoEmail:form.ConfirmacaoEmail, celular:form.Celular })
     if (view === 'os' && !selected) {
@@ -406,7 +418,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
     if (view === 'os' && key === 'Status') return statusLabel(value)
     if (key.startsWith('Data')) return dateLabel(value)
     const source = { IdCliente:'clientes', IdResponsavel:'usuarios', IdDestinatario:'usuarios', IdAutor:'usuarios' }[key]
-    return source ? options[source]?.find(o => o.Id === value)?.Nome || (value ? `#${value}` : 'Gerentes') : key.startsWith('Valor') ? money(value) : String(value ?? '—')
+    return source ? options[source]?.find(o => o.Id === value)?.Nome || (value ? `#${value}` : 'Gerentes') : key.startsWith('Valor') ? (value == null ? 'Não informado':money(value)) : String(value ?? '—')
   }
   const editable = selected?.Ativo !== false && !(view === 'os' && (client || selected?.Status === 'Paga')) && !(view === 'solicitacoes' && selected && !manager && selected.IdAutor !== user.id) && !(view === 'receitas' && selected?.IdOrdemServico)
   const canCreate = view !== 'usuarios' && !(client && view === 'os') && !(view === 'pecas' && !manager)

@@ -16,7 +16,7 @@ RESOURCES = {
     'clientes': ('ClienteAssistencia', ('Nome', 'Celular')),
     'dispositivos': ('Dispositivo', ('IdCliente', 'Marca', 'Modelo', 'Tipo')),
     'usuarios': ('GerenteAssistencia', ('Nome', 'Email', 'Celular', 'Tipo', 'Cpf')),
-    'pecas': ('Peca', ('Nome', 'Marca', 'Modelo', 'Quantidade', 'IdFornecedor')),
+    'pecas': ('Peca', ('Nome', 'Marca', 'Modelo', 'Quantidade', 'ValorUnitario', 'IdFornecedor')),
     'fornecedores': ('Fornecedor', ('Nome', 'Email', 'Telefone')),
     'receitas': ('Lancamento', ('Nome', 'Descricao', 'Valor', 'Data')),
     'despesas': ('Lancamento', ('Nome', 'Descricao', 'Valor', 'Data')),
@@ -249,7 +249,9 @@ def values(c, user, resource, data, old=None):
             out[field] = None
         elif field.startswith('Id'):
             out[field] = positive_id(value, field)
-        elif field in ('Valor', 'ValorMaoObra', 'ValorPeca'):
+        elif field == 'ValorUnitario' and old and value is None:
+            out[field] = None
+        elif field in ('Valor', 'ValorMaoObra', 'ValorPeca', 'ValorUnitario'):
             out[field] = amount(0 if value in (None, '') else value) if resource == 'os' else amount(value)
         elif field in ('Data', 'DataRecebimento', 'DataPrevista'):
             out[field] = validate_date(value)
@@ -316,7 +318,7 @@ def order_pieces(c, user, order_id):
         WHERE i."IdAssistenciaTecnica"=%s AND i."IdOrdemServico"=%s ORDER BY i."IdPeca"''', (user['assistenciaId'], order_id))
 
 
-def normalize_pieces(data, previous):
+def normalize_pieces(c, user, data, previous):
     # Aceita o campo legado para clientes antigos durante a atualização do frontend.
     previous_by_id = {item['IdPeca']:item for item in previous}
     if 'Pecas' in data:
@@ -325,8 +327,7 @@ def normalize_pieces(data, previous):
         items = []
         if data['IdPeca']:
             piece_id = positive_id(data['IdPeca'], 'Peça')
-            price = previous_by_id.get(piece_id, {}).get('ValorUnitario', data.get('ValorPeca', 0))
-            items = [{'IdPeca':piece_id, 'Quantidade':1, 'ValorUnitario':price}]
+            items = [{'IdPeca':piece_id, 'Quantidade':1}]
     else:
         items = previous
     if not isinstance(items, list) or len(items) > 100:
@@ -339,15 +340,20 @@ def normalize_pieces(data, previous):
         quantity = positive_id(item.get('Quantidade'), 'Quantidade')
         if quantity > 2147483647 or piece_id in result:
             raise RuleError('Quantidade inválida ou peça duplicada')
-        previous_item = previous_by_id.get(piece_id)
-        price = item.get('ValorUnitario', previous_item.get('ValorUnitario') if previous_item else None)
-        if price in (None, ''):
-            if not previous_item or previous_item['ValorUnitario'] is not None:
-                raise RuleError('Informe o preço unitário de cada peça')
-            prices[piece_id] = None
-        else:
-            prices[piece_id] = amount(price)
         result[piece_id] = quantity
+    unchanged_items = result == {item['IdPeca']:item['Quantidade'] for item in previous}
+    for piece_id in result:
+        previous_item = previous_by_id.get(piece_id)
+        if previous_item and (previous_item['ValorUnitario'] is not None or unchanged_items):
+            prices[piece_id] = previous_item['ValorUnitario']
+        else:
+            piece = one(c, '''SELECT "ValorUnitario" FROM public."Peca"
+                WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s AND "Ativo"''', (user['assistenciaId'], piece_id))
+            if not piece:
+                raise RuleError('Relacionamento inválido ou inativo')
+            if piece['ValorUnitario'] is None:
+                raise RuleError('Defina o preço unitário no cadastro da peça antes de usá-la na OS')
+            prices[piece_id] = piece['ValorUnitario']
     return result, prices
 
 
@@ -417,13 +423,13 @@ def save(user, resource, data, record_id=None, send_link=None, send_message=None
                 data['IdResponsavel'] = user['id']
         if resource == 'os':
             previous = order_pieces(c, user, record_id) if old else []
-            pieces, prices = normalize_pieces(data, previous)
+            pieces, prices = normalize_pieces(c, user, data, previous)
             data = {**data, 'IdPeca':next(iter(pieces), None)}
             if any(price is None for price in prices.values()):
                 previous_quantities = {p['IdPeca']:p['Quantidade'] for p in previous}
                 previous_prices = {p['IdPeca']:p['ValorUnitario'] for p in previous}
                 if pieces != previous_quantities or prices != previous_prices or amount(data.get('ValorPeca', old['ValorPeca'])) != old['ValorPeca']:
-                    raise RuleError('Informe o preço unitário de todas as peças para alterar os itens da OS')
+                    raise RuleError('Defina os preços no cadastro das peças antes de alterar os itens da OS')
                 data['ValorPeca'] = old['ValorPeca']
             elif pieces or previous:
                 # O total enviado pelo navegador não define o valor cobrado.
@@ -585,7 +591,7 @@ def lookups(user):
         sources = {
             'clientes': '''SELECT v."Id",v."Nome",a."Email" FROM public."ClienteAssistencia" v JOIN public."ClienteConta" a ON a."Id"=v."IdConta" WHERE v."IdAssistenciaTecnica"=%s AND v."Ativo" ORDER BY v."Nome"''',
             'usuarios': '''SELECT "Id","Nome","Tipo" FROM public."GerenteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''',
-            'pecas': '''SELECT "Id","Nome","Quantidade" FROM public."Peca" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''',
+            'pecas': '''SELECT "Id","Nome","Quantidade","ValorUnitario" FROM public."Peca" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"''',
         }
         if user['categoria'] == 'Premium' and user['tipo'] == 'Gerente':
             sources['fornecedores'] = '''SELECT "Id","Nome" FROM public."Fornecedor" WHERE "IdAssistenciaTecnica"=%s AND "Ativo" ORDER BY "Nome"'''
