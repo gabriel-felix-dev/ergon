@@ -5,8 +5,19 @@
 .tenant-modal { width:min(850px,100%); max-width:850px }
 .tenant-fieldset { border:0; padding:0; margin:0; min-width:0 }
 .tenant-fieldset h3 { margin:24px 0 12px }
+.order-form { display:flex; flex-direction:column; gap:22px }
+.order-form-section { display:flex; flex-direction:column; gap:16px; min-width:0 }
+.order-form-section + .order-form-section { border-top:1px solid #e6edf1; padding-top:22px }
+.order-form .order-form-section h3 { margin:0; font-size:1rem }
+.order-form-section h4 { margin:4px 0 0; font-size:.9rem; color:#3d5163 }
+.order-form .field,.order-form .tenant-check { margin:0 }
+.order-form .form-grid { align-items:start; gap:16px 14px }
+.order-form .order-dates { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.order-form input[readonly] { background:#f5f8fa; color:#6e7d8e }
+.order-piece-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
+.order-pieces { display:flex; flex-direction:column; gap:16px }
 .order-pieces { grid-column:1 / -1; min-width:0 }
-.order-piece { display:grid; grid-template-columns:minmax(0,2fr) minmax(100px,1fr) auto; gap:12px; align-items:end; margin-bottom:12px }
+.order-piece { display:grid; grid-template-columns:minmax(0,2fr) minmax(100px,1fr) auto; gap:12px; align-items:end }
 .order-piece .field { margin:0 }
 .order-actions { display:flex; gap:8px; align-items:center }
 .icon-action { display:inline-flex; align-items:center; justify-content:center; padding:9px; min-width:40px; min-height:40px }
@@ -35,6 +46,7 @@
 .tenant-pagination span { font-size:.85rem; color:#3d5163 }
 .tenant-shell input:focus,.tenant-shell textarea:focus,.tenant-shell select:focus { outline:2px solid #16a99c; outline-offset:2px }
 @media(max-width:760px) {
+  .order-form .order-dates { grid-template-columns:1fr }
   .order-piece { grid-template-columns:minmax(0,1fr) minmax(90px,1fr) }
   .order-piece > .field:first-child { grid-column:1 / -1 }
   .tenant-shell .sidebar nav { margin-top:0 }

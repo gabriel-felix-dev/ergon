@@ -261,7 +261,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
       ].filter(p => String(p.value) === String(piece.IdPeca) || !form.Pecas.some(other => String(other.IdPeca) === String(p.value)))} onChange={value => changePiece(index,{IdPeca:value})} />
       <label className="field"><span>Quantidade da peça {index + 1}</span><input type="number" min="1" max="2147483647" step="1" required value={piece.Quantidade} onChange={e => change('Pecas',form.Pecas.map((p,i) => i === index ? {...p,Quantidade:e.target.value}:p))} /></label>
       <button type="button" className="button secondary" aria-label={`Remover peça ${index + 1}`} onClick={() => setForm(old => { const pieces = old.Pecas.filter((_,i) => i !== index); return {...old,Pecas:pieces,ValorPeca:pieces.some(p => p.IdPeca) ? old.ValorPeca:''} })}>Remover</button>
-    </div>)}<div className="actions"><button type="button" className="button secondary" onClick={() => change('Pecas',[...(form.Pecas || []),{IdPeca:'',Quantidade:1}])}>Adicionar peça</button><button type="button" className="text-button" onClick={() => openAux('solicitacoes')}>Solicitar peça aos gerentes</button></div></div>
+    </div>)}<div className="order-piece-actions"><button type="button" className="button secondary" onClick={() => change('Pecas',[...(form.Pecas || []),{IdPeca:'',Quantidade:1}])}>Adicionar peça</button><button type="button" className="text-button" onClick={() => openAux('solicitacoes')}>Solicitar peça aos gerentes</button></div></div>
     if (view === 'solicitacoes' && key === 'Status' && !selected) return null
     if (view === 'solicitacoes' && key === 'DescricaoPeca' && !selected?.DescricaoPeca) return null
     if (key === 'IdFornecedor' && (!premium || !manager)) return null
@@ -274,6 +274,31 @@ export default function TenantApp({ session, onLogout, onSession }) {
     </div>
     return <Field key={key} name={key} value={form[key]} optional={optional} disabled={view === 'os' && key === 'ValorPeca' && !form.Pecas?.some(p => p.IdPeca)} onChange={v => change(key,v)} />
   }
+  const renderOrderForm = () => <div className="order-form">
+    <section className="order-form-section">
+      <h3>{selected ? 'Cliente e dispositivo':'Cliente'}</h3>
+      {!selected && <label className="tenant-check"><input type="checkbox" checked={!newClient} onChange={e => { setNewClient(!e.target.checked); change('IdCliente',''); change('IdDispositivo','') }} />Cliente já cadastrado</label>}
+      <div className="form-grid">{!selected && newClient
+        ? ['ClienteNome','ClienteEmail','ClienteConfirmacaoEmail','ClienteCelular'].map((key,i) => <Field key={key} name={key} label={['Nome','Email','Confirme o email','Celular'][i]} value={form[key]} onChange={v => change(key,v)} />)
+        : <>{renderField('IdCliente')}{selected && renderField('IdDispositivo')}</>}</div>
+      {!selected && <><h4>Dispositivo</h4>{!newClient && <label className="tenant-check"><input type="checkbox" checked={!newDevice} onChange={e => { setNewDevice(!e.target.checked); change('IdDispositivo','') }} />Dispositivo já cadastrado</label>}<div className="form-grid">{newClient || newDevice
+        ? ['DispositivoMarca','DispositivoModelo','DispositivoTipo'].map((key,i) => <Field key={key} name={key} label={['Marca','Modelo','Tipo'][i]} value={form[key]} onChange={v => change(key,v)} />)
+        : renderField('IdDispositivo')}</div></>}
+    </section>
+    <section className="order-form-section">
+      <h3>Ordem de serviço</h3>
+      {(manager || selected) && <div className="form-grid">{renderField('IdResponsavel')}{selected && renderField('Status')}</div>}
+      {renderField('Diagnostico')}
+    </section>
+    <section className="order-form-section">
+      {renderField('Pecas')}
+      <div className="form-grid">{['ValorPeca','ValorMaoObra'].map(renderField)}</div>
+    </section>
+    <section className="order-form-section">
+      <h3>Prazos</h3>
+      <div className={`form-grid ${selected ? 'order-dates':''}`}>{['DataRecebimento','DataPrevista'].map(renderField)}{selected && <label className="field"><span>Conclusão</span><input type="text" readOnly value={dateLabel(selected.DataConclusao)} /></label>}</div>
+    </section>
+  </div>
   const openNew = () => {
     openModal('edit',null,{ Status:'Em aberto', ValorMaoObra:'', ValorPeca:'', Pecas:[], Quantidade:'0', Data:today(), DataRecebimento:today(), DataPrevista:today(), IdCliente: client ? options.clientes?.[0]?.Id : '', IdResponsavel: manager && options.usuarios?.length === 1 ? user.id : '' })
   }
@@ -408,13 +433,8 @@ export default function TenantApp({ session, onLogout, onSession }) {
       {error && <div className="alert error" role="alert">{error}</div>}
       {modal === 'edit' && <>
         <fieldset disabled={busy || !editable} className="tenant-fieldset">
-        {view === 'os' && !selected ? <>
-          <h3>1. Cliente</h3><label className="tenant-check"><input type="checkbox" checked={!newClient} onChange={e => { setNewClient(!e.target.checked); change('IdCliente',''); change('IdDispositivo','') }} />Cliente já cadastrado</label><div className="form-grid">{newClient ? ['ClienteNome','ClienteEmail','ClienteConfirmacaoEmail','ClienteCelular'].map((key,i) => <Field key={key} name={key} label={['Nome','Email','Confirme o email','Celular'][i]} value={form[key]} onChange={v => change(key,v)} />):renderField('IdCliente')}</div>
-          <h3>2. Dispositivo</h3>{!newClient && <label className="tenant-check"><input type="checkbox" checked={!newDevice} onChange={e => { setNewDevice(!e.target.checked); change('IdDispositivo','') }} />Dispositivo já cadastrado</label>}<div className="form-grid">{newClient || newDevice ? ['DispositivoMarca','DispositivoModelo','DispositivoTipo'].map((key,i) => <Field key={key} name={key} label={['Marca','Modelo','Tipo'][i]} value={form[key]} onChange={v => change(key,v)} />):renderField('IdDispositivo')}</div>
-          {manager && <><h3>3. Responsável</h3>{renderField('IdResponsavel')}</>}<h3>{manager ? '4':'3'}. Ordem de serviço</h3><div className="form-grid">{fields.os.filter(k => !['IdCliente','IdDispositivo','IdResponsavel','Status'].includes(k)).map(renderField)}</div>
-        </> : <div className="form-grid">{fields[view]?.map(renderField)}{view === 'clientes' && selected && <p className="helper">A troca do email exige confirmação pelo link enviado ao novo endereço. O cadastro atual será mantido até a confirmação.</p>}{view === 'clientes' && !selected && <><Field name="ConfirmacaoEmail" label="Confirme o email" value={form.ConfirmacaoEmail} onChange={v => change('ConfirmacaoEmail',v)} /></>}</div>}
+        {view === 'os' ? renderOrderForm() : <div className="form-grid">{fields[view]?.map(renderField)}{view === 'clientes' && selected && <p className="helper">A troca do email exige confirmação pelo link enviado ao novo endereço. O cadastro atual será mantido até a confirmação.</p>}{view === 'clientes' && !selected && <Field name="ConfirmacaoEmail" label="Confirme o email" value={form.ConfirmacaoEmail} onChange={v => change('ConfirmacaoEmail',v)} />}</div>}
         </fieldset>
-        {view === 'os' && selected && <p className="helper">Conclusão: {dateLabel(selected.DataConclusao)}</p>}
         {view === 'solicitacoes' && selected && <div className="tenant-replies"><h3>Respostas</h3>{selected.Respostas?.map(r => <div className="chat-message assistant" key={r.Id}><strong>{r.Autor}</strong><p>{r.Mensagem}</p><small>{r.CriadoEm}</small></div>)}{selected.Ativo && !['Concluída','Cancelada'].includes(selected.Status) && <><label className="field"><span>Sua resposta</span><textarea value={reply} onChange={e => setReply(e.target.value)} maxLength={4000} /></label></>}</div>}
       </>}
       {modal === 'attendance' && <div className="tenant-order-info"><h3>Dados do atendimento</h3><p>Cliente: {selected.Cliente?.Nome}</p><p>Celular: {selected.Cliente?.Celular}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Status: {statusLabel(selected.Status)}</p><p>Conclusão: {dateLabel(selected.DataConclusao)}</p><p>Diagnóstico: {selected.Diagnostico}</p><h3>Peças utilizadas</h3>{selected.Pecas?.length ? <ul>{selected.Pecas.map(p => <li key={p.IdPeca}>{p.Nome} · {p.Quantidade} unidade(s)</li>)}</ul> : <p>Nenhuma peça utilizada.</p>}<p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)}</p><p>Total: <strong>{money(Number(selected.ValorMaoObra) + Number(selected.ValorPeca))}</strong></p>{selected.Pagamento && <p>Pago em {dateLabel(selected.Pagamento.Data)} por {selected.Pagamento.Forma} · {money(selected.Pagamento.Valor)}</p>}</div>}
