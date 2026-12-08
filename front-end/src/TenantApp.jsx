@@ -9,6 +9,7 @@ import AddressFields from './AddressFields'
 import Modal from './Modal'
 import useModalDrafts from './useModalDrafts'
 import ActionButton from './ActionButton'
+import RequestStatusMenu, { requestStatusTone } from './RequestStatusMenu'
 
 const OS_STATUS = ['Em aberto', 'Em andamento', 'Aguardando peças', 'Concluída', 'Cancelada', 'Paga']
 const statusLabel = status => status === 'Concluída' ? 'Concluída - aguardando pagamento' : status
@@ -640,7 +641,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
       aria-modal={!auxModal} aria-hidden={auxModal ? true : undefined} inert={auxModal ? true : undefined}
       label={modal === 'reminder' ? 'Enviar lembrete de pagamento':modal === 'subscription-pay' ? 'Registrar pagamento de mensalidade':modal === 'replies' ? 'Respostas da solicitação':modal === 'attendance' ? 'Dados do atendimento':modal === 'pay' ? 'Registrar pagamento':modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} de ${labels[view]}`:'Confirmar operação'}
       title={modal === 'reminder' ? `Lembrete · ${selected.cliente.Nome}`:modal === 'subscription-pay' ? 'Pagamento da mensalidade':modal === 'replies' ? `Respostas · ${selected.Assunto}`:modal === 'attendance' ? `Atendimento da OS #${selected.Id}`:modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} · ${labels[view]}`:modal === 'pay' ? `Pagamento da OS #${selected.Id}`:modal === 'invite' ? 'Convidar usuário':modal === 'delete-profile' ? 'Desativar perfil':'Desativar registro'}
-      titleActions={modal === 'replies' && (canChangeRequestStatus ? <select className="request-inline-status" aria-label="Status da solicitação" value={selected.Status} disabled={busy} onChange={event => changeRequestStatus(event.target.value)}>{REQUEST_STATUS.map(value => <option key={value} value={value}>{value}</option>)}</select> : <span className="badge muted">{selected.Status}</span>)}
+      titleActions={modal === 'replies' && (canChangeRequestStatus ? <RequestStatusMenu value={selected.Status} disabled={busy} onChange={changeRequestStatus} /> : <span className={`request-status-readonly request-status-${requestStatusTone(selected.Status)}`}><span className="request-status-dot" aria-hidden="true" />{selected.Status}</span>)}
       onClose={() => closeModal()} onOutside={suspendModal} onSubmit={({edit:save,invite,pay,reminder:sendReminder,'subscription-pay':paySubscription,replies:canReply ? event => { event.preventDefault(); doReply() }:undefined})[modal]}
       actions={<>
         {modal === 'edit' && <>{selected && editable && !(['pecas','servicos'].includes(view) && !manager) && <button type="button" className="button danger-ghost" onClick={confirmDelete}>Desativar</button>}<button type="button" className="button secondary" onClick={() => closeModal()}>{editable ? 'Cancelar':'Fechar'}</button>{editable && <button className="button primary" disabled={busy || paidOrder && !paidAmountsMatch}>{selected ? 'Salvar alterações':view === 'os' ? 'Gerar OS':'Cadastrar'}</button>}</>}

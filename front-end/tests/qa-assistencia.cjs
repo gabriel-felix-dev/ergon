@@ -2,6 +2,10 @@
 const {chromium,expect} = require(process.env.PLAYWRIGHT_MODULE || 'playwright/test')
 const fs = require('node:fs'), path = require('node:path')
 const base = process.env.ERGON_TEST_URL || 'http://127.0.0.1:5176'
+const chooseRequestStatus=async(dialog,status)=>{
+  await dialog.getByRole('button',{name:'Status da solicitação'}).click()
+  await dialog.getByRole('menuitemradio',{name:status}).click()
+}
 if (!['localhost','127.0.0.1'].includes(new URL(base).hostname)) throw Error('Use somente o servidor LOCAL de testes')
 const output = path.resolve(__dirname,'../../temp/tenant-verification/qa-assistencia')
 ;(async () => {
@@ -64,19 +68,19 @@ const output = path.resolve(__dirname,'../../temp/tenant-verification/qa-assiste
     await nav('Início')
     await page.getByRole('button',{name:new RegExp('#'+request.Id+' · Tela para o notebook QA')}).first().click()
     await expect(page.getByRole('heading',{name:'Respostas · Tela para o notebook QA'})).toBeVisible()
-    await page.getByLabel('Status da solicitação',{exact:true}).selectOption('Em andamento')
-    await expect(page.locator('.modal-head').getByLabel('Status da solicitação',{exact:true})).toHaveValue('Em andamento')
+    await chooseRequestStatus(page.getByRole('dialog'),'Em andamento')
+    await expect(page.locator('.modal-head').getByLabel('Status da solicitação',{exact:true})).toContainText('Em andamento')
     await page.getByLabel('Sua resposta',{exact:true}).fill('Peça confirmada')
     await page.getByRole('button',{name:'Responder',exact:true}).click()
     await expect(page.getByRole('log',{name:'Histórico de respostas'})).toContainText('Peça confirmada')
     await close(); await nav('Solicitações')
     await page.getByRole('button',{name:'Ver respostas',exact:true}).click()
     await expect(page.getByRole('heading',{name:'Respostas · Tela para o notebook QA'})).toBeVisible()
-    await page.getByLabel('Status da solicitação',{exact:true}).selectOption('Concluída')
+    await chooseRequestStatus(page.getByRole('dialog'),'Concluída')
     await expect(page.getByLabel('Sua resposta',{exact:true})).toHaveCount(0)
     await expect(page.getByRole('log',{name:'Histórico de respostas'})).toContainText('Peça confirmada')
     await screenshot('02-status-solicitacao')
-    await page.getByLabel('Status da solicitação',{exact:true}).selectOption('Em aberto')
+    await chooseRequestStatus(page.getByRole('dialog'),'Em aberto')
     await expect(page.getByLabel('Sua resposta',{exact:true})).toBeVisible()
     await close()
     for (const resource of ['Receitas','Despesas']) {
