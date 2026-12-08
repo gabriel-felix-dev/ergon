@@ -248,6 +248,7 @@ a {
 }
 
 .avatar {
+  flex-shrink:0;
   display:grid;
   place-items:center;
   width:37px;
@@ -259,8 +260,15 @@ a {
 }
 
 .user-menu strong,.user-menu small {
-  display:block
+  display:block;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap
 }
+
+.user-menu details { max-width:min(320px,calc(100vw - 32px)) }
+.user-menu-identity { min-width:0; flex:1; text-align:left }
+.address-hint { grid-column:1 / -1; font-size:.8rem; margin:0 0 8px }
 
 .user-menu strong {
   font-size:.78rem
@@ -287,7 +295,6 @@ a {
 }
 .user-menu details summary:hover,.user-menu details[open] summary { background:#f5faf9; border-color:#c7dfda }
 .user-menu details summary:focus-visible { outline:2px solid #16a99c; outline-offset:3px }
-.user-menu-chevron { color:#8292a1; margin-left:4px }
 
 .user-menu details summary::-webkit-details-marker {
   display:none

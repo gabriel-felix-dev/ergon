@@ -24,7 +24,7 @@ export default function UserMenu({ name, description, children }) {
   return <details ref={menu} onClick={event => {
     if (event.target.closest('button')) menu.current?.removeAttribute('open')
   }}>
-    <summary aria-label="Abrir menu do usuário"><span className="avatar" aria-hidden="true">{name?.charAt(0)?.toUpperCase()}</span><span className="user-menu-identity"><strong>{name}</strong><small>{description}</small></span><span className="user-menu-chevron" aria-hidden="true">⌄</span></summary>
+    <summary aria-label="Abrir menu do usuário"><span className="avatar" aria-hidden="true">{name?.charAt(0)?.toUpperCase()}</span><span className="user-menu-identity"><strong title={name}>{name}</strong><small title={description}>{description}</small></span></summary>
     <div className="dropdown">{children}</div>
   </details>
 }
