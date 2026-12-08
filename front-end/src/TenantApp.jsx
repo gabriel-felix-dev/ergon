@@ -8,7 +8,9 @@ import UserMenu from './UserMenu'
 import Modal from './Modal'
 import useModalDrafts from './useModalDrafts'
 
-const OS_STATUS = ['Em aberto', 'Em andamento', 'Aguardando peças', 'Aguardando pagamento', 'Concluída', 'Cancelada', 'Paga']
+const OS_STATUS = ['Em aberto', 'Em andamento', 'Aguardando peças', 'Concluída', 'Cancelada', 'Paga']
+const statusLabel = status => status === 'Concluída' ? 'Concluída - aguardando pagamento' : status
+const dateLabel = value => value ? String(value).slice(0,10).split('-').reverse().join('/') : '—'
 const REQUEST_STATUS = ['Em aberto', 'Em andamento', 'Concluída', 'Cancelada']
 const DEVICE_TYPES = ['Celular', 'Computador', 'Notebook', 'Tablet', 'Impressora', 'Monitor', 'Televisão', 'Console', 'Smartwatch', 'Outro']
 const closed = ['Concluída', 'Cancelada', 'Paga']
@@ -23,9 +25,9 @@ const labels = {
 const fieldLabels = {
   Nome: 'Nome', Email: 'Email', Celular: 'Celular', Telefone: 'Telefone', Tipo: 'Tipo', Cpf: 'CPF',
   Marca: 'Marca', Modelo: 'Modelo', Quantidade: 'Quantidade', IdFornecedor: 'Fornecedor', IdCliente: 'Cliente',
-  IdDispositivo: 'Dispositivo', IdResponsavel: 'Responsável', IdPeca: 'Peça (1 unidade)',
+  IdDispositivo: 'Dispositivo', IdResponsavel: 'Responsável', Pecas: 'Peças',
   IdDestinatario: 'Destinatário', Diagnostico: 'Diagnóstico', ValorMaoObra: 'Mão de obra (R$)', ValorPeca: 'Peças (R$)',
-  DataRecebimento: 'Recebimento', DataPrevista: 'Previsão de conclusão', Status: 'Status', Assunto: 'Assunto',
+  DataRecebimento: 'Recebimento', DataPrevista: 'Previsão de conclusão', DataConclusao: 'Conclusão', Status: 'Status', Assunto: 'Assunto',
   Descricao: 'Descrição', DescricaoPeca: 'Peça necessária', Valor: 'Valor (R$)', Data: 'Data',
   Logradouro: 'Logradouro', Numero: 'Número', Complemento: 'Complemento', Bairro: 'Bairro', Cep: 'CEP', Cidade: 'Cidade', Estado: 'Estado',
 }
@@ -33,28 +35,28 @@ const fields = {
   clientes: ['Nome','Celular','Email'], dispositivos: ['IdCliente','Marca','Modelo','Tipo'],
   usuarios: ['Nome','Email','Celular','Tipo','Cpf'], pecas: ['Nome','Marca','Modelo','Quantidade','IdFornecedor'],
   fornecedores: ['Nome','Email','Telefone'], receitas: ['Nome','Descricao','Valor','Data'], despesas: ['Nome','Descricao','Valor','Data'],
-  os: ['IdCliente','IdDispositivo','IdResponsavel','Diagnostico','ValorMaoObra','ValorPeca','DataRecebimento','DataPrevista','IdPeca','Status'],
+  os: ['IdCliente','IdDispositivo','IdResponsavel','Diagnostico','Pecas','ValorPeca','ValorMaoObra','DataRecebimento','DataPrevista','Status'],
   solicitacoes: ['Assunto','Descricao','DescricaoPeca','IdDestinatario','Status'],
 }
 const columns = {
   clientes: ['Nome','Email','Celular'], usuarios: ['Nome','Email','Tipo'], dispositivos: ['Marca','Modelo','Tipo','IdCliente'],
   pecas: ['Nome','Marca','Modelo','Quantidade'], fornecedores: ['Nome','Email','Telefone'],
-  receitas: ['Nome','Valor','Data'], despesas: ['Nome','Valor','Data'], os: ['Id','IdCliente','IdResponsavel','Status','DataPrevista'],
+  receitas: ['Nome','Valor','Data'], despesas: ['Nome','Valor','Data'], os: ['Id','IdCliente','IdResponsavel','Status','DataPrevista','DataConclusao'],
   solicitacoes: ['Id','Assunto','Status','IdAutor','IdDestinatario'],
 }
 
-function Choice({ label, value, options, onChange, optional = false }) {
+function Choice({ label, value, options, onChange, optional = false, searchable = true }) {
   const [search, setSearch] = useState('')
   const id = useId()
   return <div className="field"><label htmlFor={id}>{label}</label>
-    {options.length > 5 && <input aria-label={`Pesquisar ${label.toLowerCase()}`} placeholder="Pesquisar pelo nome…" value={search} onChange={e => setSearch(e.target.value)} />}
+    {searchable && options.length > 5 && <input aria-label={`Pesquisar ${label.toLowerCase()}`} placeholder="Pesquisar pelo nome…" value={search} onChange={e => setSearch(e.target.value)} />}
     <select id={id} aria-label={label} value={value ?? ''} onChange={e => onChange(e.target.value)} required={!optional}>
       <option value="">{optional ? 'Nenhum / gerentes' : 'Selecione'}</option>
       {options.filter(o => String(o.value) === String(value) || o.label.toLowerCase().includes(search.toLowerCase())).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select></div>
 }
 
-function Field({ name, value, onChange, optional = false, label }) {
+function Field({ name, value, onChange, optional = false, label, disabled = false }) {
   if (name === 'Tipo' || name === 'DispositivoTipo') {
     const types = value && !DEVICE_TYPES.includes(value) ? [...DEVICE_TYPES, value] : DEVICE_TYPES
     return <Choice label={label || 'Tipo'} value={value} onChange={onChange} optional={optional} options={types.map(type => ({ value:type, label:type }))} />
@@ -63,7 +65,7 @@ function Field({ name, value, onChange, optional = false, label }) {
   return <label className="field"><span>{label || fieldLabels[name] || name}</span>
     {['Diagnostico','Descricao','DescricaoPeca'].includes(name)
       ? <textarea value={value ?? ''} onChange={e => onChange(e.target.value)} required={!optional} maxLength={4000} />
-      : <input type={type} value={value ?? ''} onChange={e => onChange(e.target.value)} required={!optional} min={type === 'number' ? 0 : undefined} step={name === 'Quantidade' ? 1 : type === 'number' ? '0.01' : undefined} maxLength={255} />}
+      : <input type={type} disabled={disabled} value={value ?? ''} onChange={e => onChange(e.target.value)} required={!optional} min={type === 'number' ? 0 : undefined} step={name === 'Quantidade' ? 1 : type === 'number' ? '0.01' : undefined} maxLength={255} />}
   </label>
 }
 
@@ -90,7 +92,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
   const modal = modalState.modal
   const [selected, setSelected] = useState(null)
   const [active, setActive] = useState('ativos')
-  const [status, setStatus] = useState('abertas')
+  const [status, setStatus] = useState('todos')
   const [employee, setEmployee] = useState('')
   const [roleFilter, setRoleFilter] = useState('todos')
   const [search, setSearch] = useState('')
@@ -150,7 +152,7 @@ export default function TenantApp({ session, onLogout, onSession }) {
     setView(next); setRows(cached?.itens || []); setTotal(cached?.total || 0)
     setSummary(['inicio','dashboard'].includes(next) ? cached || null : null)
     closeAux(); closeModal(); setForm({}); setSearch(''); setError(''); setNotice(''); setBusy(Boolean(path && !cached))
-    setActive('ativos'); setStatus('abertas'); setEmployee(''); setRoleFilter('todos'); setPage(1); setSearchTerm('')
+    setActive('ativos'); setStatus(next === 'os' ? 'todos':'abertas'); setEmployee(''); setRoleFilter('todos'); setPage(1); setSearchTerm('')
   }
   const warm = next => {
     const path = tenantPath(next, {period})
@@ -240,29 +242,40 @@ export default function TenantApp({ session, onLogout, onSession }) {
   }, [modal, auxModal, busy])
 
   const change = (key, value) => setForm(old => ({ ...old, [key]: value }))
+  const changePiece = (index, values) => setForm(old => {
+    const pieces = old.Pecas.map((piece,i) => i === index ? {...piece,...values}:piece)
+    return {...old,Pecas:pieces,ValorPeca:pieces.some(piece => piece.IdPeca) ? old.ValorPeca:''}
+  })
   const choiceOptions = key => {
     const name = { IdCliente:'clientes', IdResponsavel:'usuarios', IdDestinatario:'usuarios', IdFornecedor:'fornecedores', IdPeca:'pecas' }[key]
-    if (key === 'Status') return (view === 'os' ? OS_STATUS.filter(s => s !== 'Paga' || selected?.Status === 'Paga') : REQUEST_STATUS).map(s => ({ value:s, label:s }))
+    if (key === 'Status') return (view === 'os' ? OS_STATUS.filter(s => s !== 'Paga' || selected?.Status === 'Paga') : REQUEST_STATUS).map(s => ({ value:s, label:view === 'os' ? statusLabel(s):s }))
     if (key === 'Tipo' && view === 'usuarios') return ['Gerente','Tecnico'].map(value => ({ value, label: value === 'Tecnico' ? 'Técnico' : value }))
     if (key === 'IdDispositivo') return devices.map(d => ({ value: d.Id, label: `${d.Marca} ${d.Modelo} · ${d.Tipo}` }))
     return (options[name] || []).map(o => ({ value:o.Id, label:`${o.Nome}${key === 'IdResponsavel' && String(o.Id) === String(user.id) ? ' (você)' : ''}${name === 'pecas' ? ` · ${o.Quantidade} em estoque` : ''}` }))
   }
   const renderField = key => {
+    if (key === 'Pecas') return <div className="order-pieces" key={key}><h3>Peças utilizadas</h3>{(form.Pecas || []).map((piece,index) => <div className="order-piece" key={index}>
+      <Choice label={`Peça ${index + 1}`} value={piece.IdPeca} options={[
+        ...(options.pecas || []).map(p => ({value:p.Id,label:`${p.Nome} · ${p.Quantidade} em estoque`})),
+        ...(!options.pecas?.some(p => String(p.Id) === String(piece.IdPeca)) && piece.IdPeca ? [{value:piece.IdPeca,label:piece.Nome || `Peça #${piece.IdPeca} (inativa)`}] : []),
+      ].filter(p => String(p.value) === String(piece.IdPeca) || !form.Pecas.some(other => String(other.IdPeca) === String(p.value)))} onChange={value => changePiece(index,{IdPeca:value})} />
+      <label className="field"><span>Quantidade da peça {index + 1}</span><input type="number" min="1" max="2147483647" step="1" required value={piece.Quantidade} onChange={e => change('Pecas',form.Pecas.map((p,i) => i === index ? {...p,Quantidade:e.target.value}:p))} /></label>
+      <button type="button" className="button secondary" aria-label={`Remover peça ${index + 1}`} onClick={() => setForm(old => { const pieces = old.Pecas.filter((_,i) => i !== index); return {...old,Pecas:pieces,ValorPeca:pieces.some(p => p.IdPeca) ? old.ValorPeca:''} })}>Remover</button>
+    </div>)}<div className="actions"><button type="button" className="button secondary" onClick={() => change('Pecas',[...(form.Pecas || []),{IdPeca:'',Quantidade:1}])}>Adicionar peça</button><button type="button" className="text-button" onClick={() => openAux('solicitacoes')}>Solicitar peça aos gerentes</button></div></div>
     if (view === 'solicitacoes' && key === 'Status' && !selected) return null
     if (view === 'solicitacoes' && key === 'DescricaoPeca' && !selected?.DescricaoPeca) return null
     if (key === 'IdFornecedor' && (!premium || !manager)) return null
     if (key === 'IdResponsavel' && !manager) return null
     if (key === 'IdDestinatario' && !manager) return null
-    const optional = ['Descricao','DescricaoPeca','IdFornecedor','IdPeca','IdDestinatario','Complemento'].includes(key) || key === 'Cpf' && form.Tipo !== 'Gerente'
+    const optional = ['Descricao','DescricaoPeca','IdFornecedor','IdDestinatario','Complemento'].includes(key) || key === 'Cpf' && form.Tipo !== 'Gerente' || view === 'os' && ['ValorMaoObra','ValorPeca'].includes(key)
     if (key.startsWith('Id') || key === 'Status' || key === 'Tipo' && view === 'usuarios') return <div key={key}>
-      <Choice label={fieldLabels[key]} value={form[key]} options={choiceOptions(key)} optional={optional} onChange={v => { change(key,v); if (key === 'IdCliente') change('IdDispositivo','') }} />
-      {key === 'IdPeca' && <button type="button" className="text-button" onClick={() => openAux('solicitacoes')}>Solicitar peça aos gerentes</button>}
+      <Choice label={fieldLabels[key]} value={form[key]} options={choiceOptions(key)} searchable={key !== 'Status'} optional={optional} onChange={v => { change(key,v); if (key === 'IdCliente') change('IdDispositivo','') }} />
       {key === 'IdFornecedor' && <button type="button" className="text-button" onClick={() => openAux('fornecedores')}>Cadastrar fornecedor</button>}
     </div>
-    return <Field key={key} name={key} value={form[key]} optional={optional} onChange={v => change(key,v)} />
+    return <Field key={key} name={key} value={form[key]} optional={optional} disabled={view === 'os' && key === 'ValorPeca' && !form.Pecas?.some(p => p.IdPeca)} onChange={v => change(key,v)} />
   }
   const openNew = () => {
-    openModal('edit',null,{ Status:'Em aberto', ValorMaoObra:'0', ValorPeca:'0', Quantidade:'0', Data:today(), DataRecebimento:today(), DataPrevista:today(), IdCliente: client ? options.clientes?.[0]?.Id : '', IdResponsavel: manager && options.usuarios?.length === 1 ? user.id : '' })
+    openModal('edit',null,{ Status:'Em aberto', ValorMaoObra:'', ValorPeca:'', Pecas:[], Quantidade:'0', Data:today(), DataRecebimento:today(), DataPrevista:today(), IdCliente: client ? options.clientes?.[0]?.Id : '', IdResponsavel: manager && options.usuarios?.length === 1 ? user.id : '' })
   }
   const open = async row => {
     const detail = await run(() => request(`/${view}/${row.Id}`))
@@ -340,6 +353,10 @@ export default function TenantApp({ session, onLogout, onSession }) {
     const detail = await run(() => request(`/os/${row.Id}`))
     if (detail) openModal('pay',detail,{data:today(),forma:'Pix'})
   }
+  const openAttendance = async row => {
+    const detail = await run(() => request(`/os/${row.Id}`))
+    if (detail) openModal('attendance',detail)
+  }
   const ask = async event => {
     event.preventDefault()
     if (!question.trim()) return
@@ -348,6 +365,8 @@ export default function TenantApp({ session, onLogout, onSession }) {
     if (result) setMessages(old => [...old, { role:'assistant', text:result.resposta, source:`${result.modo === 'ia' ? 'IA com dados autorizados':'Consulta direta aos dados'} · ${result.fonte}` }])
   }
   const referenceLabel = (key, value) => {
+    if (view === 'os' && key === 'Status') return statusLabel(value)
+    if (key.startsWith('Data')) return dateLabel(value)
     const source = { IdCliente:'clientes', IdResponsavel:'usuarios', IdDestinatario:'usuarios', IdAutor:'usuarios' }[key]
     return source ? options[source]?.find(o => o.Id === value)?.Nome || (value ? `#${value}` : 'Gerentes') : key.startsWith('Valor') ? money(value) : String(value ?? '—')
   }
@@ -365,20 +384,21 @@ export default function TenantApp({ session, onLogout, onSession }) {
       {error && <div className="alert error" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}{notice && <div className="alert success" role="status">{notice}</div>}
       {busy && <p role="status">Carregando…</p>}
       {view === 'inicio' && summary && <><div className="metrics"><div className="metric"><span>OS EM ABERTO</span><strong>{summary.osAbertas}</strong></div>{client ? <div className="metric"><span>DISPOSITIVOS</span><strong>{summary.dispositivos}</strong></div> : <><div className="metric"><span>NOVAS SOLICITAÇÕES</span><strong>{summary.novasSolicitacoes}</strong></div><div className="metric"><span>SOLICITAÇÕES ATUALIZADAS</span><strong>{summary.atualizadasSolicitacoes}</strong></div></>}</div><div className="split"><section className="panel"><h2>{client ? 'Seus atendimentos':'OS por responsável'}</h2>{summary.porResponsavel?.map(row => <p key={row.Nome}>{row.Nome}: <strong>{row.Quantidade}</strong></p>)}<button className="button primary" onClick={() => go('os')}>Acessar ordens de serviço</button></section><section className="panel"><h2>{client ? 'Seus dispositivos':'Solicitações da equipe'}</h2><p>{client ? 'Consulte ou cadastre seus dispositivos.':'Envie e acompanhe as solicitações da assistência.'}</p><button className="button secondary" onClick={() => go(client ? 'dispositivos':'solicitacoes')}>Acessar</button></section></div></>}
-      {fields[view] && <section className="panel"><div className="panel-head"><h2>{total} registro(s)</h2><div className="filters tenant-filters"><input aria-label="Pesquisar registros" placeholder="Pesquisar…" value={search} onChange={e => setSearch(e.target.value)} /><select aria-label="Situação" value={active} onChange={e => filterChange(setActive,e.target.value)}><option value="ativos">Ativos</option><option value="inativos">Inativos</option><option value="todos">Todos</option></select>{['os','solicitacoes'].includes(view) && <select aria-label="Status" value={status} onChange={e => filterChange(setStatus,e.target.value)}><option value="abertas">Em aberto</option><option value="todos">Todos os status</option>{(view === 'os' ? OS_STATUS:REQUEST_STATUS).map(s => <option key={s}>{s}</option>)}</select>}{['os','solicitacoes'].includes(view) && manager && <select aria-label="Filtrar por funcionário" value={employee} onChange={e => filterChange(setEmployee,e.target.value)}><option value="">Todos os funcionários</option>{options.usuarios?.map(u => <option key={u.Id} value={u.Id}>{u.Nome}</option>)}</select>}{view === 'usuarios' && <select aria-label="Tipo de funcionário" value={roleFilter} onChange={e => filterChange(setRoleFilter,e.target.value)}><option value="todos">Todos os tipos</option><option value="Gerente">Gerentes</option><option value="Tecnico">Técnicos</option></select>}{['receitas','despesas'].includes(view) && periodControl}</div></div><div className="table-wrap"><table><thead><tr>{columns[view].map(key => <th key={key}>{fieldLabels[key] || (key === 'Id' ? 'Número':key === 'IdAutor' ? 'Autor':key)}</th>)}<th>Situação</th><th>Ações</th></tr></thead><tbody>{filtered.map(row => <tr key={row.Id} onClick={() => open(row)}>{columns[view].map(key => <td key={key}>{referenceLabel(key,row[key])}</td>)}<td><span className={`badge ${row.Ativo ? 'good':'muted'}`}>{row.Ativo ? 'Ativo':'Inativo'}</span></td><td><button className="text-button" onClick={e => { e.stopPropagation(); open(row) }}>Ver detalhes</button>{view === 'os' && !client && row.Status !== 'Paga' && row.Ativo && <button className="text-button" disabled={busy || row.Status !== 'Concluída'} title={row.Status !== 'Concluída' ? 'Conclua a OS para registrar o pagamento' : 'Registrar pagamento da OS'} onClick={e => { e.stopPropagation(); openPayment(row) }}>Registrar pagamento</button>}</td></tr>)}</tbody></table></div>{!filtered.length && !busy && <div className="empty"><strong>Nenhum registro encontrado</strong><p>Cadastre um registro ou ajuste os filtros.</p></div>}<nav className="tenant-pagination" aria-label="Paginação"><button className="button secondary" disabled={busy || page <= 1} onClick={() => setPage(n => n - 1)}>Anterior</button><span aria-live="polite">Página {page} de {Math.max(1, Math.ceil(total / 50))}</span><button className="button secondary" disabled={busy || page * 50 >= total} onClick={() => setPage(n => n + 1)}>Próxima</button></nav></section>}
+      {fields[view] && <section className="panel"><div className="panel-head"><h2>{total} registro(s)</h2><div className="filters tenant-filters"><input aria-label="Pesquisar registros" placeholder="Pesquisar…" value={search} onChange={e => setSearch(e.target.value)} /><select aria-label="Situação" value={active} onChange={e => filterChange(setActive,e.target.value)}><option value="ativos">Ativos</option><option value="inativos">Inativos</option><option value="todos">Todos</option></select>{['os','solicitacoes'].includes(view) && <select aria-label="Status" value={status} onChange={e => filterChange(setStatus,e.target.value)}><option value="todos">Todos os status</option>{view !== 'os' && <option value="abertas">Pendentes</option>}{(view === 'os' ? OS_STATUS:REQUEST_STATUS).map(s => <option key={s} value={s}>{view === 'os' ? statusLabel(s):s}</option>)}</select>}{['os','solicitacoes'].includes(view) && manager && <select aria-label="Filtrar por funcionário" value={employee} onChange={e => filterChange(setEmployee,e.target.value)}><option value="">Todos os funcionários</option>{options.usuarios?.map(u => <option key={u.Id} value={u.Id}>{u.Nome}</option>)}</select>}{view === 'usuarios' && <select aria-label="Tipo de funcionário" value={roleFilter} onChange={e => filterChange(setRoleFilter,e.target.value)}><option value="todos">Todos os tipos</option><option value="Gerente">Gerentes</option><option value="Tecnico">Técnicos</option></select>}{['receitas','despesas'].includes(view) && periodControl}</div></div><div className="table-wrap"><table><thead><tr>{columns[view].map(key => <th key={key}>{fieldLabels[key] || (key === 'Id' ? 'Número':key === 'IdAutor' ? 'Autor':key)}</th>)}<th>Situação</th><th>Ações</th></tr></thead><tbody>{filtered.map(row => <tr key={row.Id} onClick={() => open(row)}>{columns[view].map(key => <td key={key}>{referenceLabel(key,row[key])}</td>)}<td><span className={`badge ${row.Ativo ? 'good':'muted'}`}>{row.Ativo ? 'Ativo':'Inativo'}</span></td><td><div className="order-actions"><button className={view === 'os' ? 'button secondary icon-action':'text-button'} aria-label="Ver detalhes" title="Ver detalhes" onClick={e => { e.stopPropagation(); open(row) }}>{view === 'os' ? <NavIcon name="details" />:'Ver detalhes'}</button>{view === 'os' && <button className="button secondary icon-action" aria-label="Dados do atendimento" title="Dados do atendimento" onClick={e => { e.stopPropagation(); openAttendance(row) }}><NavIcon name="attendance" /></button>}{view === 'os' && !client && row.Status !== 'Paga' && row.Ativo && <button className="button secondary icon-action" aria-label="Registrar pagamento" disabled={busy || row.Status !== 'Concluída'} title={row.Status !== 'Concluída' ? 'Conclua a OS para registrar o pagamento' : 'Registrar pagamento da OS'} onClick={e => { e.stopPropagation(); openPayment(row) }}><NavIcon name="payment" /></button>}</div></td></tr>)}</tbody></table></div>{!filtered.length && !busy && <div className="empty"><strong>Nenhum registro encontrado</strong><p>Cadastre um registro ou ajuste os filtros.</p></div>}<nav className="tenant-pagination" aria-label="Paginação"><button className="button secondary" disabled={busy || page <= 1} onClick={() => setPage(n => n - 1)}>Anterior</button><span aria-live="polite">Página {page} de {Math.max(1, Math.ceil(total / 50))}</span><button className="button secondary" disabled={busy || page * 50 >= total} onClick={() => setPage(n => n + 1)}>Próxima</button></nav></section>}
       {['perfil','assistencia'].includes(view) && <section className="panel narrow"><form onSubmit={saveProfile}><div className="form-grid">{(view === 'perfil' ? ['Nome','Email','Celular']:['Nome','Email','Telefone','Logradouro','Numero','Complemento','Bairro','Cep','Cidade','Estado']).map(renderField)}</div><div className="actions"><button type="button" className="button secondary" onClick={() => go('inicio')}>Cancelar</button>{view === 'perfil' && <button type="button" className="button danger-ghost" onClick={() => openModal('delete-profile')}>Desativar perfil</button>}<button className="button primary" disabled={busy}>Salvar alterações</button></div></form></section>}
-      {view === 'dashboard' && <><section className="panel">{periodControl}<div className="metrics"><div className="metric"><span>RECEITAS</span><strong>{money(summary?.receitas)}</strong></div><div className="metric"><span>DESPESAS</span><strong>{money(summary?.despesas)}</strong></div><div className="metric"><span>SALDO</span><strong>{money(summary?.saldo)}</strong></div></div><h2>Ordens de serviço por status</h2>{Object.entries(summary?.porStatus || {}).map(([key,value]) => <div className="tenant-status-row" key={key}><span>{key}</span><meter min="0" max={Math.max(1,...Object.values(summary.porStatus))} value={value} /><strong>{value}</strong></div>)}</section></>}
+      {view === 'dashboard' && <><section className="panel">{periodControl}<div className="metrics"><div className="metric"><span>RECEITAS</span><strong>{money(summary?.receitas)}</strong></div><div className="metric"><span>DESPESAS</span><strong>{money(summary?.despesas)}</strong></div><div className="metric"><span>SALDO</span><strong>{money(summary?.saldo)}</strong></div></div><h2>Ordens de serviço por status</h2>{Object.entries(summary?.porStatus || {}).map(([key,value]) => <div className="tenant-status-row" key={key}><span>{statusLabel(key)}</span><meter min="0" max={Math.max(1,...Object.values(summary.porStatus))} value={value} /><strong>{value}</strong></div>)}</section></>}
       {view === 'relatorios' && <section className="panel"><h2>Exportar dados autorizados</h2><p>As exportações incluem os dados acessíveis ao seu perfil. O período se aplica às receitas e despesas.</p>{periodControl}<div className="quick-grid">{['os','solicitacoes', ...(manager ? ['receitas','despesas','fornecedores']:[])].map(key => <button key={key} onClick={async () => { const result = await run(() => request(`/relatorios/${key}?status=todos&${params}`)); if (result?.length) csv(result,key); else if (result) setNotice('Não há registros para exportar.') }}><strong>{labels[key]}</strong><small>Exportar CSV</small></button>)}</div></section>}
       {view === 'chat' && <section className="panel tenant-chat"><p className="helper">Consultas aos dados atuais da assistência. Experimente perguntar sobre OS, solicitações ou estoque.</p><div className="chat-messages" role="log" aria-live="polite">{messages.map((message,i) => <div key={i} className={`chat-message ${message.role}`}><strong>{message.role === 'user' ? 'Você':'Assistente Ergon'}</strong><p>{message.text}</p>{message.source && <small>{message.source}</small>}</div>)}</div><form className="chat-input" onSubmit={ask}><input aria-label="Mensagem ao assistente" placeholder="Quantas OS estão abertas?" maxLength={1000} value={question} onChange={e => setQuestion(e.target.value)} required /><button className="button primary" disabled={busy}>Enviar</button></form></section>}
       </main>
     </div>
     {modal && <Modal className="tenant-modal"
       aria-modal={!auxModal} aria-hidden={auxModal ? true : undefined} inert={auxModal ? true : undefined}
-      label={modal === 'pay' ? 'Registrar pagamento':modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} de ${labels[view]}`:'Confirmar operação'}
-      title={modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} · ${labels[view]}`:modal === 'pay' ? `Pagamento da OS #${selected.Id}`:modal === 'invite' ? 'Convidar usuário':modal === 'delete-profile' ? 'Desativar perfil':'Desativar registro'}
+      label={modal === 'attendance' ? 'Dados do atendimento':modal === 'pay' ? 'Registrar pagamento':modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} de ${labels[view]}`:'Confirmar operação'}
+      title={modal === 'attendance' ? `Atendimento da OS #${selected.Id}`:modal === 'edit' ? `${selected ? 'Detalhes':'Cadastro'} · ${labels[view]}`:modal === 'pay' ? `Pagamento da OS #${selected.Id}`:modal === 'invite' ? 'Convidar usuário':modal === 'delete-profile' ? 'Desativar perfil':'Desativar registro'}
       onClose={() => closeModal()} onOutside={suspendModal} onSubmit={({edit:save,invite,pay})[modal]}
       actions={<>
         {modal === 'edit' && <>{selected && editable && !(view === 'pecas' && !manager) && <button type="button" className="button danger-ghost" onClick={confirmDelete}>Desativar</button>}<button type="button" className="button secondary" onClick={() => closeModal()}>{editable ? 'Cancelar':'Fechar'}</button>{editable && <button className="button primary" disabled={busy}>{selected ? 'Salvar alterações':view === 'os' ? 'Gerar OS':'Cadastrar'}</button>}{view === 'solicitacoes' && selected?.Ativo && !['Concluída','Cancelada'].includes(selected.Status) && <button type="button" className="button primary" disabled={busy || !reply.trim()} onClick={doReply}>Responder</button>}</>}
+        {modal === 'attendance' && <button type="button" className="button secondary" onClick={() => closeModal()}>Fechar</button>}
         {modal === 'invite' && <><button type="button" className="button secondary" onClick={() => closeModal()}>Cancelar</button><button className="button primary" disabled={busy}>Enviar convite</button></>}
         {modal === 'delete' && <><button type="button" className="button secondary" onClick={cancelDelete}>Cancelar</button><button type="button" className="button danger" disabled={busy} onClick={deactivate}>Confirmar desativação</button></>}
         {modal === 'pay' && <><button type="button" className="button secondary" onClick={() => closeModal()}>Cancelar</button><button className="button primary" disabled={busy}>Pagar</button></>}
@@ -394,9 +414,10 @@ export default function TenantApp({ session, onLogout, onSession }) {
           {manager && <><h3>3. Responsável</h3>{renderField('IdResponsavel')}</>}<h3>{manager ? '4':'3'}. Ordem de serviço</h3><div className="form-grid">{fields.os.filter(k => !['IdCliente','IdDispositivo','IdResponsavel','Status'].includes(k)).map(renderField)}</div>
         </> : <div className="form-grid">{fields[view]?.map(renderField)}{view === 'clientes' && selected && <p className="helper">A troca do email exige confirmação pelo link enviado ao novo endereço. O cadastro atual será mantido até a confirmação.</p>}{view === 'clientes' && !selected && <><Field name="ConfirmacaoEmail" label="Confirme o email" value={form.ConfirmacaoEmail} onChange={v => change('ConfirmacaoEmail',v)} /></>}</div>}
         </fieldset>
-        {view === 'os' && selected && <div className="tenant-order-info"><h3>Dados do atendimento</h3><p>Cliente: {selected.Cliente?.Nome} · {selected.Cliente?.Celular}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo}</p><p>Total: <strong>{money(Number(selected.ValorMaoObra) + Number(selected.ValorPeca))}</strong></p>{selected.Pagamento && <p>Pago em {selected.Pagamento.Data} por {selected.Pagamento.Forma} · {money(selected.Pagamento.Valor)}</p>}</div>}
+        {view === 'os' && selected && <p className="helper">Conclusão: {dateLabel(selected.DataConclusao)}</p>}
         {view === 'solicitacoes' && selected && <div className="tenant-replies"><h3>Respostas</h3>{selected.Respostas?.map(r => <div className="chat-message assistant" key={r.Id}><strong>{r.Autor}</strong><p>{r.Mensagem}</p><small>{r.CriadoEm}</small></div>)}{selected.Ativo && !['Concluída','Cancelada'].includes(selected.Status) && <><label className="field"><span>Sua resposta</span><textarea value={reply} onChange={e => setReply(e.target.value)} maxLength={4000} /></label></>}</div>}
       </>}
+      {modal === 'attendance' && <div className="tenant-order-info"><h3>Dados do atendimento</h3><p>Cliente: {selected.Cliente?.Nome}</p><p>Celular: {selected.Cliente?.Celular}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Status: {statusLabel(selected.Status)}</p><p>Conclusão: {dateLabel(selected.DataConclusao)}</p><p>Diagnóstico: {selected.Diagnostico}</p><h3>Peças utilizadas</h3>{selected.Pecas?.length ? <ul>{selected.Pecas.map(p => <li key={p.IdPeca}>{p.Nome} · {p.Quantidade} unidade(s)</li>)}</ul> : <p>Nenhuma peça utilizada.</p>}<p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)}</p><p>Total: <strong>{money(Number(selected.ValorMaoObra) + Number(selected.ValorPeca))}</strong></p>{selected.Pagamento && <p>Pago em {dateLabel(selected.Pagamento.Data)} por {selected.Pagamento.Forma} · {money(selected.Pagamento.Valor)}</p>}</div>}
       {modal === 'invite' && <><Field name="Email" value={form.email} onChange={v => change('email',v)} /><Choice label="Tipo de usuário" value={form.tipo} onChange={v => change('tipo',v)} options={[{value:'Gerente',label:'Gerente'},{value:'Tecnico',label:'Técnico'}]} /></>}
       {modal === 'delete' && <p>Confirma a desativação deste registro? O histórico será preservado.</p>}
       {modal === 'pay' && <><p>Cliente: {selected.Cliente?.Nome}</p><p>Dispositivo: {selected.Dispositivo?.Marca} {selected.Dispositivo?.Modelo} · {selected.Dispositivo?.Tipo}</p><p>Diagnóstico: {selected.Diagnostico}</p><p>Mão de obra: {money(selected.ValorMaoObra)} · Peças: {money(selected.ValorPeca)}</p><p>Valor total: <strong>{money(Number(selected.ValorMaoObra)+Number(selected.ValorPeca))}</strong></p><Field name="Data" value={form.data} onChange={v => change('data',v)} /><Choice label="Forma de pagamento" value={form.forma} onChange={v => change('forma',v)} options={['Pix','Dinheiro','Cartão de crédito','Cartão de débito','Transferência'].map(value => ({value,label:value}))} /></>}

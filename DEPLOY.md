@@ -86,13 +86,13 @@ Pressione `q` para sair do `less`. No editor gráfico, copie o conteúdo inteiro
 
 | Estado do banco | O que executar, nesta ordem |
 | --- | --- |
-| Banco novo e vazio | `script-ergon.sql`, `migracao-001-multi-tenant.sql`, `supabase-hardening.sql` |
-| Já tem as tabelas administrativas, sem a operação multi-tenant | Faça backup e aplique `migracao-001-multi-tenant.sql` uma única vez; aplique também o hardening se ainda não foi aplicado. |
-| Já tem a migração 001 | Preserve o esquema; não repita a criação nem a migração. Aplique apenas futuras migrações específicas. |
+| Banco novo e vazio | `script-ergon.sql`, `migracao-001-multi-tenant.sql`, `migracao-002-os-pecas-conclusao.sql`, `supabase-hardening.sql` |
+| Já tem as tabelas administrativas, sem a operação multi-tenant | Faça backup e aplique as migrações 001 e 002 uma única vez cada, nessa ordem; aplique também o hardening se ainda não foi aplicado. |
+| Já tem a migração 001 | Faça backup e aplique `migracao-002-os-pecas-conclusao.sql` uma vez, antes de publicar a API atual. Se a tabela `OrdemServicoPeca` já existe, a migração 002 já foi aplicada: preserve o esquema. |
 
 **Não execute `script-ergon.sql` em banco existente.** A migração 001 usa uma transação e não deve ser repetida depois do sucesso. O hardening pode ser reaplicado no Supabase. Faça backup antes de modificar um banco com dados.
 
-Confira as tabelas administrativas, como `Administrador`, `PlanoAssinatura` e `AssistenciaTecnica`, e operacionais, como `ClienteConta`, `ClienteAssistencia`, `Dispositivo`, `Peca`, `OrdemServico`, `PagamentoOS` e `Lancamento`. A migração também cadastra os planos Básico e Premium. Revise preços e categorias pela conta Master.
+Confira as tabelas administrativas, como `Administrador`, `PlanoAssinatura` e `AssistenciaTecnica`, e operacionais, como `ClienteConta`, `ClienteAssistencia`, `Dispositivo`, `Peca`, `OrdemServico`, `PagamentoOS` e `Lancamento` e `OrdemServicoPeca`. A migração também cadastra os planos Básico e Premium. Revise preços e categorias pela conta Master.
 
 ### 3.2. Obter a conexão para os scripts locais
 
@@ -322,7 +322,7 @@ O empacotamento e `/api/health` não comprovam esses fluxos. Não rode testes au
 Preserve `.env.production`, a chave JWT, a conta Cloudflare e os identificadores existentes. Se a instalação era feita em outro computador, transfira os arquivos privados por um meio seguro: eles não vêm no clone do Git.
 
 1. Confira a branch e as alterações locais com `git status`; obtenha a versão desejada sem sobrescrever trabalho pendente.
-2. Faça backup do banco antes de mudanças de esquema. Se ainda faltar a migração 001, aplique-a uma vez conforme a seção 3, antes da API nova.
+2. Faça backup do banco antes de mudanças de esquema. Aplique as migrações ainda pendentes (001 e 002), na ordem, uma vez cada, antes da API nova. A migração 002 preserva os vínculos e os estoques existentes e unifica `Aguardando pagamento` em `Concluída`; a data das conclusões antigas permanece vazia.
 3. Confira as dependências e a compilação:
 
    ```bash
@@ -399,6 +399,7 @@ A partir da raiz do projeto, aplique os scripts **somente no banco local vazio**
 cd '/home/gabriel-felix/Repositórios/Repositorios-Faculdade/ergon'
 psql -h 127.0.0.1 -U ergon_local -d ergon_local -v ON_ERROR_STOP=1 -f data-base/script/script-ergon.sql
 psql -h 127.0.0.1 -U ergon_local -d ergon_local -v ON_ERROR_STOP=1 -f data-base/script/migracao-001-multi-tenant.sql
+psql -h 127.0.0.1 -U ergon_local -d ergon_local -v ON_ERROR_STOP=1 -f data-base/script/migracao-002-os-pecas-conclusao.sql
 ```
 
 Não aplique `supabase-hardening.sql` no PostgreSQL local: ele referencia papéis específicos do Supabase.

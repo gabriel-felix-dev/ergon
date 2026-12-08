@@ -7,7 +7,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 
 test('prefetch and navigation share the same default page key', () => {
   const period='2026-12'
-  assert.equal(tenantPath('os',{period}),tenantPath('os',{period,active:'ativos',status:'abertas',roleFilter:'todos',page:1,searchTerm:''}))
+  assert.equal(tenantPath('os',{period}),tenantPath('os',{period,active:'ativos',status:'todos',roleFilter:'todos',page:1,searchTerm:''}))
   const path=tenantPath('solicitacoes',{period,employee:'3',searchTerm:"Peça 100% ' "})
   assert.equal(new URLSearchParams(path.split('?')[1]).get('busca'),"Peça 100% ' ")
   assert.equal(new URLSearchParams(path.split('?')[1]).get('usuario'),'3')

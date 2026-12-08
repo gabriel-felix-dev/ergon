@@ -1,6 +1,6 @@
 const lists = new Set(['clientes','dispositivos','usuarios','pecas','fornecedores','receitas','despesas','os','solicitacoes'])
 
-export function tenantPath(view, { active = 'ativos', status = 'abertas', roleFilter = 'todos', employee = '', period, page = 1, searchTerm = '' } = {}) {
+export function tenantPath(view, { active = 'ativos', status = view === 'os' ? 'todos':'abertas', roleFilter = 'todos', employee = '', period, page = 1, searchTerm = '' } = {}) {
   if (['perfil','assistencia'].includes(view)) return `/${view}`
   if (view === 'inicio') return '/resumo'
   if (!lists.has(view) && view !== 'dashboard') return null

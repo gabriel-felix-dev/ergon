@@ -58,7 +58,7 @@ class TenantSystemTest(unittest.TestCase):
     def order(self, token=None, **overrides):
         data = {'cliente':{'nome':'Cliente Teste','email':'cliente@test.local','confirmacaoEmail':'cliente@test.local','celular':'11999999999'},
                 'dispositivo':{'marca':'Marca','modelo':'Modelo','tipo':'Notebook'},'IdResponsavel':3,
-                'Diagnostico':'Não liga','ValorMaoObra':'100.00','ValorPeca':'50.00','DataRecebimento':'2026-12-01','DataPrevista':'2026-12-09'}
+                'Diagnostico':'Não liga','ValorMaoObra':'100.00','ValorPeca':'0','DataRecebimento':'2026-12-01','DataPrevista':'2026-12-09'}
         data.update(overrides)
         return self.req('POST','/operacao/os',token or self.manager,data,201)[1]
 
@@ -117,7 +117,7 @@ class TenantSystemTest(unittest.TestCase):
             self.req('POST',f'/operacao/os/{order["Id"]}/pagamento',self.tech,{'data':'2026-12-05','forma':'Pix'},expected)
         revenues = self.req('GET','/operacao/receitas?mes=12&ano=2026',self.manager,expected=200)[1]
         self.assertEqual(len(revenues),1)
-        self.assertEqual(revenues[0]['Valor'],'150.00')
+        self.assertEqual(revenues[0]['Valor'],'100.00')
         self.req('DELETE',f'/operacao/receitas/{revenues[0]["Id"]}',self.manager,expected=409)
         self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'ValorMaoObra':'0'},409)
 
@@ -270,6 +270,64 @@ class TenantSystemTest(unittest.TestCase):
         self.req('PUT',f'/operacao/os/{order["Id"]}',self.manager,{'Status':'Cancelada'},200)
         self.assertEqual(self.req('GET',f'/operacao/pecas/{piece["Id"]}',self.tech,expected=200)[1]['Quantidade'],1)
         self.req('POST','/operacao/pecas',self.manager,{'Nome':'X','Marca':'X','Modelo':'X','Quantidade':1.5},400)
+
+    def test_multiple_pieces_stock_changes_cancel_and_rollback(self):
+        def piece(name, quantity, token=None):
+            return self.req('POST','/operacao/pecas',token or self.manager,{'Nome':name,'Marca':'X','Modelo':'Y','Quantidade':quantity},201)[1]['Id']
+        a, b = piece('Tela',5), piece('Cabo',3)
+        order = self.order(Pecas=[{'IdPeca':a,'Quantidade':2},{'IdPeca':b,'Quantidade':1}],ValorPeca='70')
+        path = f'/operacao/os/{order["Id"]}'
+        stock = lambda id: self.req('GET',f'/operacao/pecas/{id}',self.manager,expected=200)[1]['Quantidade']
+        self.assertEqual((stock(a),stock(b)),(3,2))
+        self.assertEqual(len(self.req('GET',path,self.tech,expected=200)[1]['Pecas']),2)
+        self.req('DELETE',f'/operacao/pecas/{b}',self.manager,expected=409)
+        self.req('PUT',path,self.tech,{'Pecas':[{'IdPeca':a,'Quantidade':1},{'IdPeca':b,'Quantidade':4}]},409)
+        self.assertEqual((stock(a),stock(b)),(3,2))
+        for invalid in ([{'IdPeca':a,'Quantidade':0}], [{'IdPeca':a,'Quantidade':1.5}],
+                        [{'IdPeca':a,'Quantidade':1},{'IdPeca':a,'Quantidade':2}],
+                        [{'IdPeca':piece('Outra',1,self.other),'Quantidade':1}]):
+            self.req('PUT',path,self.manager,{'Pecas':invalid},400)
+        self.req('PUT',path,self.manager,{'Pecas':[{'IdPeca':b,'Quantidade':3}]},200)
+        self.assertEqual((stock(a),stock(b)),(5,0))
+        self.req('PUT',path,self.manager,{'Status':'Cancelada'},200)
+        self.req('PUT',path,self.manager,{'Status':'Cancelada'},200)
+        self.assertEqual(stock(b),3)
+        self.req('PUT',path,self.manager,{'Status':'Em aberto'},200)
+        self.assertEqual(stock(b),0)
+        self.req('PUT',path,self.manager,{'Pecas':[]},400)
+        self.req('PUT',path,self.manager,{'Pecas':[],'ValorPeca':''},200)
+        self.assertEqual(stock(b),3)
+
+    def test_order_prices_and_completion_date(self):
+        self.req('POST','/operacao/os',self.manager,{'ValorPeca':'50'},400)
+        order = self.order(ValorMaoObra='',ValorPeca='')
+        self.assertEqual(order['ValorMaoObra'],'0.00')
+        path = f'/operacao/os/{order["Id"]}'
+        self.assertIsNone(order['DataConclusao'])
+        self.req('PUT',path,self.manager,{'ValorPeca':'10'},400)
+        self.req('PUT',path,self.manager,{'Status':'Aguardando pagamento'},400)
+        done = self.req('PUT',path,self.manager,{'Status':'Concluída','DataConclusao':'1999-01-01'},200)[1]
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        completed = datetime.now(ZoneInfo('America/Sao_Paulo')).date().isoformat()
+        self.assertEqual(done['DataConclusao'],completed)
+        self.assertEqual(self.req('PUT',path,self.manager,{'Diagnostico':'Resolvido'},200)[1]['DataConclusao'],completed)
+        self.assertEqual(len(self.req('GET','/operacao/os',self.manager,expected=200)[1]),1)
+        self.assertEqual(self.req('GET','/operacao/os?status=abertas',self.manager,expected=200)[1],[])
+        self.req('POST',path+'/pagamento',self.manager,{'data':completed,'forma':'Pix'},200)
+        self.assertEqual(self.req('GET',path,self.manager,expected=200)[1]['DataConclusao'],completed)
+        another = self.order(cliente={'nome':'Outro','email':'outro2@test.local','confirmacaoEmail':'outro2@test.local','celular':'11999999999'})
+        path = f'/operacao/os/{another["Id"]}'
+        self.req('PUT',path,self.manager,{'Status':'Concluída'},200)
+        self.assertIsNone(self.req('PUT',path,self.manager,{'Status':'Em andamento'},200)[1]['DataConclusao'])
+
+    def test_legacy_price_is_preserved_during_status_updates(self):
+        order = self.order()
+        with transaction() as c:
+            execute(c, '''UPDATE public."OrdemServico" SET "ValorPeca"=50 WHERE "Id"=%s''', (order['Id'],))
+        path = f'/operacao/os/{order["Id"]}'
+        self.req('PUT',path,self.manager,{'Status':'Concluída','Pecas':[]},200)
+        self.req('PUT',path,self.manager,{'ValorPeca':'60'},400)
 
     def test_recovery_and_logout_revoke_sessions(self):
         self.req('POST','/auth/recuperar',data={'area':'assistencia','email':'gerente1@test.local'},expected=200)

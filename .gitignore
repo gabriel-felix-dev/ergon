@@ -1,4 +1,6 @@
 .venv/
+.venv-dev-windows/
+temp/private-deploy/
 __pycache__/
 *.pyc
 *.egg-info/

@@ -5,6 +5,12 @@
 .tenant-modal { width:min(850px,100%); max-width:850px }
 .tenant-fieldset { border:0; padding:0; margin:0; min-width:0 }
 .tenant-fieldset h3 { margin:24px 0 12px }
+.order-pieces { grid-column:1 / -1; min-width:0 }
+.order-piece { display:grid; grid-template-columns:minmax(0,2fr) minmax(100px,1fr) auto; gap:12px; align-items:end; margin-bottom:12px }
+.order-piece .field { margin:0 }
+.order-actions { display:flex; gap:8px; align-items:center }
+.icon-action { display:inline-flex; align-items:center; justify-content:center; padding:9px; min-width:40px; min-height:40px }
+.icon-action:disabled { opacity:.4; cursor:not-allowed }
 .tenant-check { display:flex; align-items:center; gap:8px; margin-bottom:16px; font-size:.9rem }
 .tenant-check input { width:auto }
 .tenant-shell textarea { width:100%; min-height:100px; resize:vertical; padding:12px; border:1px solid #d5e2e8; border-radius:8px; font:inherit; color:inherit }
@@ -29,6 +35,8 @@
 .tenant-pagination span { font-size:.85rem; color:#3d5163 }
 .tenant-shell input:focus,.tenant-shell textarea:focus,.tenant-shell select:focus { outline:2px solid #16a99c; outline-offset:2px }
 @media(max-width:760px) {
+  .order-piece { grid-template-columns:minmax(0,1fr) minmax(90px,1fr) }
+  .order-piece > .field:first-child { grid-column:1 / -1 }
   .tenant-shell .sidebar nav { margin-top:0 }
   .tenant-filters { justify-content:flex-start }
   .tenant-status-row { grid-template-columns:120px 1fr 30px; font-size:.85rem }

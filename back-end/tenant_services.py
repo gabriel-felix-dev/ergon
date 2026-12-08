@@ -9,7 +9,7 @@ from db import all_rows, execute, one, transaction
 from services import RuleError, amount, email_value, positive_id, required
 import tenant_auth
 
-OS_STATUS = ('Em aberto', 'Em andamento', 'Aguardando peças', 'Aguardando pagamento', 'Concluída', 'Cancelada', 'Paga')
+OS_STATUS = ('Em aberto', 'Em andamento', 'Aguardando peças', 'Concluída', 'Cancelada', 'Paga')
 CLOSED = ('Concluída', 'Cancelada', 'Paga')
 REQUEST_STATUS = ('Em aberto', 'Em andamento', 'Concluída', 'Cancelada')
 RESOURCES = {
@@ -165,7 +165,7 @@ def listing(user, resource, filters):
         raise RuleError('Filtro de situação inválido')
     if active != 'todos':
         where += ' AND r."Ativo"=%s'; args.append(active == 'ativos')
-    status = filters.get('status', 'abertas')
+    status = filters.get('status', 'todos' if resource == 'os' else 'abertas')
     if resource in ('os', 'solicitacoes'):
         if status == 'abertas':
             where += ' AND r."Status" NOT IN (\'Concluída\',\'Cancelada\',\'Paga\')'
@@ -232,6 +232,7 @@ def detail(user, resource, record_id):
                 FROM public."RespostaSolicitacao" r JOIN public."GerenteAssistencia" u ON u."Id"=r."IdAutor"
                 WHERE r."IdAssistenciaTecnica"=%s AND r."IdSolicitacao"=%s ORDER BY r."Id"''', (user['assistenciaId'], record_id))
         if resource == 'os':
+            row['Pecas'] = order_pieces(c, user, record_id)
             row['Cliente'] = clean(one(c, '''SELECT "Nome", "Celular" FROM public."ClienteAssistencia" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], row['IdCliente'])))
             row['Dispositivo'] = one(c, '''SELECT "Marca", "Modelo", "Tipo" FROM public."Dispositivo" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], row['IdDispositivo']))
             row['Pagamento'] = one(c, '''SELECT "Data", "Forma", "Valor" FROM public."PagamentoOS" WHERE "IdAssistenciaTecnica"=%s AND "IdOrdemServico"=%s''', (user['assistenciaId'], record_id))
@@ -249,7 +250,7 @@ def values(c, user, resource, data, old=None):
         elif field.startswith('Id'):
             out[field] = positive_id(value, field)
         elif field in ('Valor', 'ValorMaoObra', 'ValorPeca'):
-            out[field] = amount(value)
+            out[field] = amount(0 if value in (None, '') else value) if resource == 'os' else amount(value)
         elif field in ('Data', 'DataRecebimento', 'DataPrevista'):
             out[field] = validate_date(value)
         elif field == 'Quantidade':
@@ -303,22 +304,46 @@ def values(c, user, resource, data, old=None):
             raise RuleError('Técnicos só podem assumir suas próprias OSs', 403)
         if out['DataPrevista'] < out['DataRecebimento']:
             raise RuleError('Previsão deve ser posterior ou igual ao recebimento')
-        before = old.get('IdPeca') if old and old['Status'] != 'Cancelada' else None
-        after = out['IdPeca'] if out['Status'] != 'Cancelada' else None
-        reserve_piece(c, user, before, after)
+        out['DataConclusao'] = (old.get('DataConclusao') if old and old['Status'] == 'Concluída'
+                               else datetime.now(ZoneInfo('America/Sao_Paulo')).date()) if out['Status'] == 'Concluída' else None
     return out
 
 
-def reserve_piece(c, user, before, after):
-    if before == after:
-        return
-    if after:
-        piece = one(c, '''SELECT "Quantidade" FROM public."Peca" WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s AND "Ativo" FOR UPDATE''', (user['assistenciaId'], after))
-        if not piece or piece['Quantidade'] < 1:
+def order_pieces(c, user, order_id):
+    return all_rows(c, '''SELECT i."IdPeca", i."Quantidade", p."Nome" FROM public."OrdemServicoPeca" i
+        JOIN public."Peca" p ON p."IdAssistenciaTecnica"=i."IdAssistenciaTecnica" AND p."Id"=i."IdPeca"
+        WHERE i."IdAssistenciaTecnica"=%s AND i."IdOrdemServico"=%s ORDER BY i."IdPeca"''', (user['assistenciaId'], order_id))
+
+
+def normalize_pieces(data, previous):
+    # Aceita o campo legado para clientes antigos durante a atualização do frontend.
+    items = data.get('Pecas', ([{'IdPeca':data['IdPeca'], 'Quantidade':1}] if data.get('IdPeca') else [])
+                     if 'IdPeca' in data else previous)
+    if not isinstance(items, list) or len(items) > 100:
+        raise RuleError('Informe uma lista de até 100 peças')
+    result = {}
+    for item in items:
+        if not isinstance(item, dict):
+            raise RuleError('Peça inválida')
+        piece_id = positive_id(item.get('IdPeca'), 'Peça')
+        quantity = positive_id(item.get('Quantidade'), 'Quantidade')
+        if quantity > 2147483647 or piece_id in result:
+            raise RuleError('Quantidade inválida ou peça duplicada')
+        result[piece_id] = quantity
+    return result
+
+
+def reserve_pieces(c, user, before, after):
+    for piece_id in sorted(before.keys() | after.keys()):
+        delta = after.get(piece_id, 0) - before.get(piece_id, 0)
+        if not delta:
+            continue
+        piece = one(c, '''SELECT "Quantidade", "Ativo" FROM public."Peca"
+            WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s FOR UPDATE''', (user['assistenciaId'], piece_id))
+        if not piece or delta > 0 and (not piece['Ativo'] or piece['Quantidade'] < delta):
             raise RuleError('Peça indisponível em estoque', 409)
-        execute(c, '''UPDATE public."Peca" SET "Quantidade"="Quantidade"-1 WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], after))
-    if before:
-        execute(c, '''UPDATE public."Peca" SET "Quantidade"="Quantidade"+1 WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], before))
+        execute(c, '''UPDATE public."Peca" SET "Quantidade"="Quantidade"-%s
+            WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (delta, user['assistenciaId'], piece_id))
 
 
 def create_client(c, user, data, send_link):
@@ -372,7 +397,20 @@ def save(user, resource, data, record_id=None, send_link=None, send_message=None
                 data['IdDispositivo'] = device_row['Id']
             if user['tipo'] == 'Tecnico':
                 data['IdResponsavel'] = user['id']
+        if resource == 'os':
+            previous = order_pieces(c, user, record_id) if old else []
+            pieces = normalize_pieces(data, previous)
+            data = {**data, 'IdPeca':next(iter(pieces), None)}
         out = values(c, user, resource, data, old)
+        if resource == 'os':
+            historical_value = old and not previous and out['ValorPeca'] == old['ValorPeca']
+            if not pieces and out['ValorPeca'] > 0 and not historical_value:
+                raise RuleError('Selecione uma peça antes de informar o valor das peças')
+            previous_ids = {p['IdPeca'] for p in previous}
+            for piece_id in pieces.keys() - previous_ids:
+                reference(c, user, 'Peca', piece_id)
+            before = {p['IdPeca']:p['Quantidade'] for p in previous} if old and old['Status'] != 'Cancelada' else {}
+            reserve_pieces(c, user, before, pieces if out['Status'] != 'Cancelada' else {})
         if resource == 'clientes' and old and data.get('Email'):
             initiate_email_change(c, user, old, data['Email'], send_link)
         if old:
@@ -389,10 +427,17 @@ def save(user, resource, data, record_id=None, send_link=None, send_message=None
             fields = ','.join(f'"{k}"' for k in out)
             placeholders = ','.join('%s' for _ in out)
             row = one(c, f'''INSERT INTO public."{table}" ({fields}) VALUES ({placeholders}) RETURNING *''', tuple(out.values()))
+        if resource == 'os':
+            execute(c, '''DELETE FROM public."OrdemServicoPeca" WHERE "IdAssistenciaTecnica"=%s AND "IdOrdemServico"=%s''', (user['assistenciaId'], row['Id']))
+            for piece_id, quantity in pieces.items():
+                execute(c, '''INSERT INTO public."OrdemServicoPeca" ("IdAssistenciaTecnica","IdOrdemServico","IdPeca","Quantidade")
+                    VALUES (%s,%s,%s,%s)''', (user['assistenciaId'], row['Id'], piece_id, quantity))
+            row['Pecas'] = order_pieces(c, user, row['Id'])
         if resource == 'os' and old and old['Status'] != row['Status']:
             email = one(c, '''SELECT a."Email" FROM public."ClienteConta" a JOIN public."ClienteAssistencia" v ON v."IdConta"=a."Id"
                 WHERE v."IdAssistenciaTecnica"=%s AND v."Id"=%s''', (user['assistenciaId'], row['IdCliente']))['Email']
-            send_message(email, 'Atualização da ordem de serviço — Ergon', f'OS #{row["Id"]}: status atualizado para {row["Status"]}. Acesse a área do cliente para acompanhar.')
+            status_label = 'Concluída - aguardando pagamento' if row['Status'] == 'Concluída' else row['Status']
+            send_message(email, 'Atualização da ordem de serviço — Ergon', f'OS #{row["Id"]}: status atualizado para {status_label}. Acesse a área do cliente para acompanhar.')
         # O link só é enviado depois de cliente, dispositivo e OS terem sido validados e inseridos.
         for args in pending_links:
             send_link(*args)
@@ -422,8 +467,10 @@ def deactivate(user, resource, record_id):
                 raise RuleError('Há OSs pendentes vinculadas ao registro', 409)
         if resource in ('receitas', 'despesas') and row['IdOrdemServico']:
             raise RuleError('Receita de pagamento de OS não pode ser desativada', 409)
-        if resource == 'pecas' and one(c, '''SELECT "Id" FROM public."OrdemServico" WHERE "IdAssistenciaTecnica"=%s
-            AND "IdPeca"=%s AND "Ativo" AND "Status" NOT IN ('Concluída','Cancelada','Paga') LIMIT 1''', (user['assistenciaId'], record_id)):
+        if resource == 'pecas' and one(c, '''SELECT o."Id" FROM public."OrdemServico" o
+            JOIN public."OrdemServicoPeca" i ON i."IdAssistenciaTecnica"=o."IdAssistenciaTecnica" AND i."IdOrdemServico"=o."Id"
+            WHERE o."IdAssistenciaTecnica"=%s AND i."IdPeca"=%s AND o."Ativo"
+            AND o."Status" NOT IN ('Concluída','Cancelada','Paga') LIMIT 1''', (user['assistenciaId'], record_id)):
             raise RuleError('Peça vinculada a uma OS pendente', 409)
         table = RESOURCES[resource][0]
         execute(c, f'''UPDATE public."{table}" SET "Ativo"=FALSE WHERE "IdAssistenciaTecnica"=%s AND "Id"=%s''', (user['assistenciaId'], record_id))
