@@ -200,6 +200,11 @@ def me():
     return auth.principal(bearer())
 
 
+@app.put('/api/auth/senha')
+def change_password():
+    return auth.change_password(bearer(), body())
+
+
 @app.post('/api/auth/recuperar')
 def recover():
     data = body()
@@ -305,6 +310,12 @@ def update_assistance(assistance_id):
     return services.update_assistance(assistance_id, body())
 
 
+@app.post('/api/assistencias/<int:assistance_id>/cobrancas')
+def create_ad_hoc_charge(assistance_id):
+    actor()
+    raise services.RuleError('A criação de cobranças avulsas foi removida', 410)
+
+
 @app.delete('/api/assistencias/<int:assistance_id>')
 def delete_assistance(assistance_id):
     return services.deactivate_assistance(actor(master=True), assistance_id)
@@ -328,10 +339,26 @@ def project_charges():
     return services.project_charges(month, year)
 
 
+@app.route('/api/cobrancas/periodo', methods=['GET', 'DELETE'])
+def charge_period():
+    user = actor(master=request.method == 'DELETE')
+    month, year = period()
+    if request.method == 'DELETE':
+        return services.delete_charge_period(user, month, year, body())
+    return services.charge_period(month, year)
+
+
 @app.get('/api/cobrancas/<int:charge_id>')
 def charge(charge_id):
     actor()
     return services.charge(charge_id)
+
+
+@app.delete('/api/cobrancas/selecionadas')
+def delete_selected_charges():
+    user = actor(master=True)
+    month, year = period()
+    return services.delete_selected_charges(user, month, year, body())
 
 
 @app.put('/api/cobrancas/<int:charge_id>')
@@ -437,7 +464,7 @@ def tenant_report(resource):
 
 @app.get('/api/operacao/mensalidades')
 def tenant_subscription_charges():
-    return jsonify(tenant_services.subscription_charges(tenant_actor()))
+    return jsonify(tenant_services.subscription_charges(tenant_actor(), request.args))
 
 
 @app.put('/api/operacao/mensalidades/<int:charge_id>/pagamento')

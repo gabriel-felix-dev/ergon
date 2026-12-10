@@ -1,4 +1,5 @@
 """Regras da administração global e consultas PostgreSQL."""
+from calendar import monthrange
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 import re
@@ -77,7 +78,7 @@ def _has_email(connection, table, email, except_id=None):
 
 def plans(active_only=False):
     with transaction() as c:
-        return all_rows(c, '''SELECT "Id", "Nome", "ValorMensal", "Ativo", "Categoria"
+        return all_rows(c, '''SELECT "Id", "Nome", "ValorMensal", "Ativo", "Categoria", "Descricao"
             FROM public."PlanoAssinatura" WHERE (NOT %s OR "Ativo") ORDER BY "Nome"''', (active_only,))
 
 
@@ -85,6 +86,10 @@ def save_plan(user, data, plan_id=None):
     require_master(user)
     name = required(data, 'nome', 100)
     value = amount(data.get('valorMensal'))
+    description = data.get('descricao')
+    if 'descricao' in data and (not isinstance(description, str) or len(description.strip()) > 4000):
+        raise RuleError('Descrição do plano deve ter até 4000 caracteres')
+    description = description.strip() if isinstance(description, str) else None
     category = data.get('categoria')
     if category is not None and category not in ('Basico', 'Premium'):
         raise RuleError('Categoria de plano inválida')
@@ -101,12 +106,13 @@ def save_plan(user, data, plan_id=None):
                 for business in businesses:
                     check_basic_capacity(c, business['Id'])
             row = one(c, '''UPDATE public."PlanoAssinatura" SET "Nome" = %s, "ValorMensal" = %s,
-                "Ativo" = %s, "Categoria" = %s WHERE "Id" = %s RETURNING "Id", "Nome", "ValorMensal", "Ativo", "Categoria"''',
-                (name, value, bool(data.get('ativo', True)), category, plan_id))
+                "Ativo" = %s, "Categoria" = %s, "Descricao" = COALESCE(%s,"Descricao")
+                WHERE "Id" = %s RETURNING "Id", "Nome", "ValorMensal", "Ativo", "Categoria", "Descricao"''',
+                (name, value, bool(data.get('ativo', True)), category, description, plan_id))
         else:
             category = category or 'Basico'
-            row = one(c, '''INSERT INTO public."PlanoAssinatura" ("Nome", "ValorMensal", "Categoria")
-                VALUES (%s, %s, %s) RETURNING "Id", "Nome", "ValorMensal", "Ativo", "Categoria"''', (name, value, category))
+            row = one(c, '''INSERT INTO public."PlanoAssinatura" ("Nome", "ValorMensal", "Categoria", "Descricao")
+                VALUES (%s, %s, %s, %s) RETURNING "Id", "Nome", "ValorMensal", "Ativo", "Categoria", "Descricao"''', (name, value, category, description or ''))
         if not row:
             raise RuleError('Plano não encontrado', 404)
         return row
@@ -278,9 +284,9 @@ def assistance(assistance_id):
               ON p."Id" = a."IdPlanoAssinatura" WHERE a."Id" = %s''', (assistance_id,))
         if not row:
             raise RuleError('Assistência não encontrada', 404)
-        row['Cobrancas'] = all_rows(c, '''SELECT "Id", "Mes", "Ano", "Valor", "Paga", "DataPagamento"
+        row['Cobrancas'] = [charge_with_due_date(charge) for charge in all_rows(c, '''SELECT "Id", "Mes", "Ano", "Valor", "Paga", "DataPagamento","Tipo","Complemento","DataVencimento"
             FROM public."CobrancaAssinatura" WHERE "IdAssistenciaTecnica" = %s AND "Ativo"
-            ORDER BY "Ano" DESC, "Mes" DESC''', (assistance_id,))
+            ORDER BY "Ano" DESC, "Mes" DESC''', (assistance_id,))]
         return row
 
 
@@ -341,23 +347,136 @@ def deactivate_assistance(user, assistance_id):
     return {'mensagem': 'Assistência desativada'}
 
 
-def generate_charges(month, year):
-    if month not in range(1, 13) or year not in range(2000, 10000):
+FULL_MONTHS = ('janeiro','fevereiro','março','abril','maio','junho','julho',
+               'agosto','setembro','outubro','novembro','dezembro')
+
+
+def monthly_charge_reference(month, year):
+    return f'Mensalidade - {FULL_MONTHS[month - 1]}/{year}'
+
+
+def charge_with_due_date(row, today=None):
+    """O período de arrecadação vence no dia 15 do próprio mês."""
+    month, year = row['Mes'], row['Ano']
+    due = row.get('DataVencimento') or f'{year:04d}-{month:02d}-15'
+    due = due.isoformat() if isinstance(due, date) else str(due)
+    result = {**row, 'DataVencimento': due}
+    # Compatibilidade com referências automáticas anteriores, sem regravar o histórico.
+    previous_reference = f'Mensalidade - {FULL_MONTHS[month % 12]}/{year + (month == 12)}'
+    if row.get('Tipo', 'Mensalidade') == 'Mensalidade' and row.get('Complemento') == previous_reference:
+        result['Complemento'] = monthly_charge_reference(month, year)
+    if 'Paga' in row:
+        due_key = tuple(map(int, due.split('-')))
+        today = today or datetime.now(ZoneInfo('America/Sao_Paulo')).date()
+        paid = row.get('DataPagamento')
+        paid_key = tuple(map(int, str(paid)[:10].split('-'))) if paid else None
+        result['Status'] = ('Paga em atraso' if paid_key and paid_key > due_key else 'Paga') if row['Paga'] else (
+            'Vencido' if (today.year,today.month,today.day) > due_key else 'Em aberto')
+    return result
+
+
+def charge_complement(value):
+    if value is None:
+        return ''
+    if not isinstance(value, str) or len(value.strip()) > 1000:
+        raise RuleError('Complemento deve ter até 1000 caracteres')
+    return value.strip()
+
+
+
+def validate_charge_period(month, year):
+    if type(month) is not int or type(year) is not int or month not in range(1, 13) or year not in range(2000, 10000):
         raise RuleError('Mês ou ano inválido')
+
+
+def lock_billing_changes(c):
+    # Emissão, mudança de competência e exclusão devem observar o mesmo estado.
+    execute(c, 'SELECT pg_advisory_xact_lock(79132002)')
+
+
+def charge_period(month, year):
+    validate_charge_period(month, year)
+    with transaction(read_only=True) as c:
+        result = one(c, '''SELECT COUNT(*)::int AS "Total",
+            COUNT(*) FILTER (WHERE "Paga")::int AS "Pagas",
+            COUNT(*) FILTER (WHERE NOT "Paga")::int AS "EmAberto",
+            COALESCE(SUM("Valor"),0) AS "ValorTotal"
+            FROM public."CobrancaAssinatura" WHERE "Mes"=%s AND "Ano"=%s''', (month, year))
+        return charge_with_due_date({**result, 'Mes': month, 'Ano': year,
+                                     'Excluido': False})  # Compatibilidade com interfaces anteriores.
+
+
+def delete_charge_period(user, month, year, data):
+    require_master(user)
+    validate_charge_period(month, year)
+    if data.get('confirmacaoPeriodo') != f'{month:02d}/{year}':
+        raise RuleError('Digite a competência no formato MM/AAAA para confirmar a exclusão definitiva')
     with transaction() as c:
+        lock_billing_changes(c)
+        # Inclui cobranças inativas: nenhuma informação financeira do período
+        # pode permanecer escondida após uma exclusão definitiva.
+        rows = all_rows(c, '''SELECT "Id","Paga" FROM public."CobrancaAssinatura"
+            WHERE "Mes"=%s AND "Ano"=%s ORDER BY "Id" FOR UPDATE''', (month, year))
+        paid = sum(row['Paga'] for row in rows)
+        if paid:
+            raise RuleError(f'Não é possível excluir o período: há {paid} cobrança(s) paga(s). Nenhuma cobrança foi excluída.', 409)
+        if not rows:
+            raise RuleError('Nenhuma cobrança encontrada neste período', 409)
+        count = execute(c, '''DELETE FROM public."CobrancaAssinatura"
+            WHERE "Mes"=%s AND "Ano"=%s''', (month, year))
+        # A exclusão total reinicia o período, inclusive exclusões selecionadas anteriores.
+        execute(c, '''DELETE FROM public."CobrancaAssistenciaExcluida"
+            WHERE "Mes"=%s AND "Ano"=%s''', (month, year))
+    return {'excluidas': count, 'mes': month, 'ano': year,
+            'mensagem': 'Cobranças do período excluídas definitivamente'}
+
+
+def delete_selected_charges(user, month, year, data):
+    require_master(user)
+    validate_charge_period(month, year)
+    ids = data.get('ids')
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 5000:
+        raise RuleError('Selecione entre 1 e 5000 cobranças')
+    if any(type(value) is not int or not 1 <= value <= 2147483647 for value in ids) or len(set(ids)) != len(ids):
+        raise RuleError('Seleção de cobranças inválida')
+    if data.get('confirmacaoPeriodo') != f'{month:02d}/{year}':
+        raise RuleError('Digite a competência no formato MM/AAAA para confirmar a exclusão definitiva')
+    with transaction() as c:
+        lock_billing_changes(c)
+        rows = all_rows(c, '''SELECT "Id","Mes","Ano","Ativo","Paga" FROM public."CobrancaAssinatura"
+            WHERE "Id"=ANY(%s) ORDER BY "Id" FOR UPDATE''', (ids,))
+        if len(rows) != len(ids) or any(not row['Ativo'] or row['Mes'] != month or row['Ano'] != year for row in rows):
+            raise RuleError('A seleção está desatualizada ou contém cobranças de outro período. Atualize a lista e selecione novamente.', 409)
+        if any(row['Paga'] for row in rows):
+            raise RuleError('A seleção contém cobrança(s) paga(s). Nenhuma cobrança foi excluída. Atualize a lista e selecione apenas cobranças em aberto.', 409)
+        execute(c, '''INSERT INTO public."CobrancaAssistenciaExcluida" ("IdAssistenciaTecnica","Mes","Ano")
+            SELECT "IdAssistenciaTecnica","Mes","Ano" FROM public."CobrancaAssinatura"
+            WHERE "Id"=ANY(%s) AND "Tipo"='Mensalidade' ON CONFLICT DO NOTHING''', (ids,))
+        count = execute(c, 'DELETE FROM public."CobrancaAssinatura" WHERE "Id"=ANY(%s)', (ids,))
+    return {'excluidas': count, 'mes': month, 'ano': year,
+            'mensagem': 'Cobranças selecionadas excluídas definitivamente'}
+
+
+def generate_charges(month, year):
+    validate_charge_period(month, year)
+    with transaction() as c:
+        lock_billing_changes(c)
         count = execute(c, '''INSERT INTO public."CobrancaAssinatura"
-            ("IdAssistenciaTecnica", "IdPlanoAssinatura", "Mes", "Ano", "Valor")
-            SELECT a."Id", p."Id", %s, %s, p."ValorMensal"
+            ("IdAssistenciaTecnica", "IdPlanoAssinatura", "Mes", "Ano", "Valor", "Complemento")
+            SELECT a."Id", p."Id", %s, %s, p."ValorMensal", %s
             FROM public."AssistenciaTecnica" a JOIN public."PlanoAssinatura" p
               ON p."Id" = a."IdPlanoAssinatura" WHERE a."Ativo"
-            ON CONFLICT ("IdAssistenciaTecnica", "Mes", "Ano") DO NOTHING''', (month, year))
+              AND NOT EXISTS (SELECT 1 FROM public."CobrancaAssistenciaExcluida" e
+                  WHERE e."IdAssistenciaTecnica"=a."Id" AND e."Mes"=%s AND e."Ano"=%s)
+            ON CONFLICT ("IdAssistenciaTecnica", "Mes", "Ano") WHERE "Tipo"='Mensalidade' DO NOTHING''',
+            (month, year, monthly_charge_reference(month,year), month, year))
     return {'geradas': count, 'mes': month, 'ano': year}
 
 
 def generate_due_charges(today=None):
-    today = today or datetime.now(ZoneInfo('America/Bahia')).date()
-    if today.day >= 15:
-        return generate_charges(today.month, today.year)
+    today = today or datetime.now(ZoneInfo('America/Sao_Paulo')).date()
+    if today.day == monthrange(today.year, today.month)[1]:
+        return generate_charges(today.month % 12 + 1, today.year + (today.month == 12))
     return {'geradas': 0, 'mes': today.month, 'ano': today.year}
 
 
@@ -365,7 +484,7 @@ def charges(month, year, assistance_id=None):
     if month not in range(1, 13) or year not in range(2000, 10000):
         raise RuleError('Mês ou ano inválido')
     with transaction() as c:
-        return all_rows(c, '''SELECT b."Id", b."Mes", b."Ano", b."Valor", b."Paga", b."DataPagamento",
+        return [charge_with_due_date(row) for row in all_rows(c, '''SELECT b."Id", b."Mes", b."Ano", b."Valor", b."Paga", b."DataPagamento",b."Tipo",b."Complemento",b."DataVencimento",
             b."GeradoEm", a."Id" AS "AssistenciaId", a."Nome" AS "Assistencia",
             a."Ativo" AS "AssistenciaAtiva", p."Nome" AS "Plano"
             FROM public."CobrancaAssinatura" b
@@ -373,11 +492,11 @@ def charges(month, year, assistance_id=None):
             JOIN public."PlanoAssinatura" p ON p."Id" = b."IdPlanoAssinatura"
             WHERE b."Ativo" AND b."Mes" = %s AND b."Ano" = %s
               AND (%s::int IS NULL OR a."Id" = %s) ORDER BY a."Nome"''',
-            (month, year, assistance_id, assistance_id))
+            (month, year, assistance_id, assistance_id))]
 
 
 def _charge_details(c, charge_id):
-    row = one(c, '''SELECT b."Id", b."Mes", b."Ano", b."Valor", b."Paga", b."DataPagamento",
+    row = one(c, '''SELECT b."Id", b."Mes", b."Ano", b."Valor", b."Paga", b."DataPagamento",b."Tipo",b."Complemento",b."DataVencimento",
         b."GeradoEm", a."Id" AS "AssistenciaId", a."Nome" AS "Assistencia", p."Nome" AS "Plano"
         FROM public."CobrancaAssinatura" b
         JOIN public."AssistenciaTecnica" a ON a."Id" = b."IdAssistenciaTecnica"
@@ -385,7 +504,7 @@ def _charge_details(c, charge_id):
         WHERE b."Id" = %s AND b."Ativo"''', (charge_id,))
     if not row:
         raise RuleError('Cobrança não encontrada', 404)
-    return row
+    return charge_with_due_date(row)
 
 
 def charge(charge_id):
@@ -400,21 +519,36 @@ def update_charge(charge_id, data):
     if month not in range(1, 13) or year not in range(2000, 10000):
         raise RuleError('Mês ou ano inválido')
     with transaction() as c:
+        lock_billing_changes(c)
         # O mesmo bloqueio usado pelo pagamento protege a condição "ainda não paga".
-        row = one(c, '''SELECT "Paga" FROM public."CobrancaAssinatura"
+        row = one(c, '''SELECT "Paga","IdAssistenciaTecnica","Tipo","Complemento","Mes","Ano","DataVencimento" FROM public."CobrancaAssinatura"
             WHERE "Id" = %s AND "Ativo" FOR UPDATE''', (charge_id,))
         if not row:
             raise RuleError('Cobrança não encontrada', 404)
         if row['Paga']:
             raise RuleError('Cobrança paga não pode ser editada', 409)
-        execute(c, '''UPDATE public."CobrancaAssinatura" SET "Valor" = %s, "Mes" = %s, "Ano" = %s
-            WHERE "Id" = %s''', (value, month, year, charge_id))
+        if row['Tipo'] == 'Mensalidade' and one(c, '''SELECT 1 AS found FROM public."CobrancaAssistenciaExcluida"
+            WHERE "IdAssistenciaTecnica"=%s AND "Mes"=%s AND "Ano"=%s''', (row['IdAssistenciaTecnica'], month, year)):
+            raise RuleError('A cobrança desta assistência já foi excluída nesta competência e não pode ser recriada', 409)
+        complement = charge_complement(data.get('complemento',row['Complemento']))
+        previous_reference = f"Mensalidade - {FULL_MONTHS[row['Mes'] % 12]}/{row['Ano'] + (row['Mes'] == 12)}"
+        if row['Tipo']=='Mensalidade' and complement in (monthly_charge_reference(row['Mes'],row['Ano']), previous_reference):
+            complement=monthly_charge_reference(month,year)
+        due = row['DataVencimento']
+        if row['Tipo']=='Avulsa' and 'dataVencimento' in data:
+            try:
+                due=date.fromisoformat(required(data,'dataVencimento',10))
+            except ValueError:
+                raise RuleError('Data de vencimento inválida') from None
+        execute(c, '''UPDATE public."CobrancaAssinatura" SET "Valor"=%s,"Mes"=%s,"Ano"=%s,"Complemento"=%s,"DataVencimento"=%s
+            WHERE "Id"=%s''', (value,month,year,complement,due,charge_id))
         return _charge_details(c, charge_id)
 
 
 def delete_charge(user, charge_id):
     require_master(user)
     with transaction() as c:
+        lock_billing_changes(c)
         row = one(c, '''SELECT "Paga" FROM public."CobrancaAssinatura"
             WHERE "Id" = %s AND "Ativo" FOR UPDATE''', (charge_id,))
         if not row:
@@ -429,17 +563,28 @@ def project_charges(month, year):
     if month not in range(1, 13) or year not in range(2000, 10000):
         raise RuleError('Mês ou ano inválido')
     with transaction(read_only=True) as c:
-        result = one(c, '''SELECT issued.*, pending.* FROM (
-            SELECT COUNT(*)::int AS "Emitidas", COALESCE(SUM("Valor"), 0) AS "ValorEmitido"
-            FROM public."CobrancaAssinatura" WHERE "Ativo" AND "Mes" = %s AND "Ano" = %s
-        ) issued CROSS JOIN (
-            SELECT COUNT(*)::int AS "Novas", COALESCE(SUM(p."ValorMensal"), 0) AS "ValorAGerar"
+        rows = all_rows(c, '''SELECT a."Nome" AS "Assistencia", p."Nome" AS "Plano",
+                b."Valor", b."DataVencimento", TRUE AS "Emitida"
+            FROM public."CobrancaAssinatura" b
+            JOIN public."AssistenciaTecnica" a ON a."Id"=b."IdAssistenciaTecnica"
+            JOIN public."PlanoAssinatura" p ON p."Id"=b."IdPlanoAssinatura"
+            WHERE b."Ativo" AND b."Mes"=%s AND b."Ano"=%s AND b."Tipo"='Mensalidade'
+            UNION ALL
+            SELECT a."Nome", p."Nome", p."ValorMensal", NULL::date, FALSE
             FROM public."AssistenciaTecnica" a JOIN public."PlanoAssinatura" p ON p."Id" = a."IdPlanoAssinatura"
-            WHERE a."Ativo" AND NOT EXISTS (SELECT 1 FROM public."CobrancaAssinatura" b
-                WHERE b."IdAssistenciaTecnica" = a."Id" AND b."Mes" = %s AND b."Ano" = %s)
-        ) pending''', (month, year, month, year))
-        return {**result, 'Mes': month, 'Ano': year, 'Total': result['Emitidas'] + result['Novas'],
-                'ValorTotal': result['ValorEmitido'] + result['ValorAGerar']}
+            WHERE a."Ativo" AND NOT EXISTS (SELECT 1 FROM public."CobrancaAssistenciaExcluida" e
+                WHERE e."IdAssistenciaTecnica"=a."Id" AND e."Mes"=%s AND e."Ano"=%s)
+              AND NOT EXISTS (SELECT 1 FROM public."CobrancaAssinatura" b
+                WHERE b."IdAssistenciaTecnica" = a."Id" AND b."Mes" = %s AND b."Ano" = %s AND b."Tipo"='Mensalidade')
+            ORDER BY "Assistencia"''', (month, year, month, year, month, year))
+        rows = [charge_with_due_date({**row, 'Mes':month, 'Ano':year}) for row in rows]
+        result = {'Emitidas':sum(row['Emitida'] for row in rows),
+                  'Novas':sum(not row['Emitida'] for row in rows),
+                  'ValorEmitido':sum((row['Valor'] for row in rows if row['Emitida']), Decimal('0')),
+                  'ValorAGerar':sum((row['Valor'] for row in rows if not row['Emitida']), Decimal('0')),
+                  'Cobrancas':rows}
+        return charge_with_due_date({**result, 'Mes': month, 'Ano': year, 'PeriodoExcluido': False, 'Total': result['Emitidas'] + result['Novas'],
+                'ValorTotal': result['ValorEmitido'] + result['ValorAGerar']})
 
 
 def set_charge_paid(charge_id, data):
@@ -477,7 +622,7 @@ def overview():
                 COALESCE(SUM("Valor") FILTER (WHERE NOT "Paga"), 0) AS "Pendente"
                 FROM public."CobrancaAssinatura" WHERE "Ativo" AND "Mes" = %s AND "Ano" = %s''',
                 (last_period['Mes'], last_period['Ano']))
-            period.update(last_period)
+            period.update(charge_with_due_date(last_period))
         return {'assistencias': assistance_counts, 'periodo': period}
 
 
@@ -497,7 +642,7 @@ def dashboard(year, month=None):
             FROM public."PlanoAssinatura" p LEFT JOIN public."AssistenciaTecnica" a
               ON a."IdPlanoAssinatura" = p."Id" AND a."Ativo"
             GROUP BY p."Id", p."Nome" ORDER BY "Assistencias" DESC''')
-        return {'mensal': monthly, 'porPlano': by_plan}
+        return {'mensal': [charge_with_due_date({**row, 'Ano': year}) for row in monthly], 'porPlano': by_plan}
 
 
 def administrators(status='ativos', kind='todos'):

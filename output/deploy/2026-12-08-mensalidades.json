@@ -1,0 +1,27 @@
+{
+  "publicado_em_utc": "2026-12-09T01:46:50.875265+00:00",
+  "url": "https://ergon-web-cre.pages.dev",
+  "api": "https://ergon-api.gabrielfelix099.workers.dev",
+  "versao_api": "5d054a6a-673e-4073-a30e-c059daaa993f",
+  "deploy_interface": "9d220d11-8f32-4780-8b1d-7b10e5cdacb4",
+  "estado_interface": "success",
+  "cron": [
+    "0 12 * * *"
+  ],
+  "regra": "Emissão no último dia do mês; vencimento dia 15 do mês seguinte. Uma mensalidade por assistência e competência.",
+  "verificacao_online": {
+    "resultado": "aprovado",
+    "url": "https://ergon-web-cre.pages.dev",
+    "verificacoes": 8,
+    "cobrancas_administrativas": 61,
+    "mensalidades_da_assistencia": 7,
+    "vencimento_atual": "2027-02-15",
+    "api": true,
+    "interface": true,
+    "pdf": true,
+    "desktop": true,
+    "celular": true,
+    "alteracoes_financeiras": 0
+  },
+  "assets_producao_conferidos": true
+}

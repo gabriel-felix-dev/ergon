@@ -47,12 +47,13 @@ export default function AdminAssistanceFilter({ token, value, onChange }) {
   const option = item => <button type="button" role="option" key={item?.Id ?? 'all'} className="dropdown-option" aria-selected={item ? value?.Id === item.Id : !value} onClick={() => choose(item)}>
     <span>{item?.Nome || 'Todas as assistências'}</span>{(item ? value?.Id === item.Id : !value) && <span className="dropdown-check" aria-hidden="true">✓</span>}
   </button>
-  return <div className="admin-assistance-filter" ref={dropdown} onKeyDown={moveFocus} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}>
+  return <div className="admin-assistance-filter filter-field filter-field--assistance" ref={dropdown} onKeyDown={moveFocus} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}>
+    <span className="visually-hidden">Assistência</span>
     <button ref={trigger} type="button" className="dropdown-trigger" aria-label="Filtrar por assistência" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? optionsId : undefined} onClick={() => setOpen(current => !current)} onKeyDown={event => {
       if (!open && ['ArrowDown','ArrowUp'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); setOpen(true) }
     }}><span className="dropdown-value">{value?.Nome || 'Todas as assistências'}</span><span className="dropdown-chevron" aria-hidden="true" /></button>
     {open && <div className="admin-assistance-options dropdown-surface">
-      <label className="field"><span>Pesquisar assistências por nome</span><input ref={searchInput} type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <label className="field"><span className="visually-hidden">Pesquisar assistências por nome</span><input ref={searchInput} type="search" placeholder="Pesquisar assistências…" value={search} onChange={event => setSearch(event.target.value)} /></label>
       <div id={optionsId} role="listbox" aria-label="Assistências" aria-busy={loading}>
         {option(null)}
         {!loading && !error && options.map(option)}

@@ -37,10 +37,6 @@ const output=path.resolve(__dirname,'../../temp/tenant-verification/dropdowns')
   expect(bounds.x).toBeGreaterThanOrEqual(0)
   expect(bounds.x+bounds.width).toBeLessThanOrEqual(width)
  }
- const nativeStyle=async locator=>locator.evaluate(el=>{
-  const css=getComputedStyle(el)
-  return {arrow:css.backgroundImage,paddingRight:css.paddingRight,radius:css.borderRadius,border:css.borderColor}
- })
  try{
   fs.mkdirSync(output,{recursive:true})
   const admin=await makePage('Master')
@@ -72,16 +68,22 @@ const output=path.resolve(__dirname,'../../temp/tenant-verification/dropdowns')
    await admin.screenshot({path:path.join(output,`pagamentos-${width}.png`),fullPage:true})
    await admin.keyboard.press('Escape')
   }
-  // Os filtros usam a mesma seta e deixam espaço para o texto.
+  // Período, pesquisa e menus de filtros compartilham a altura e a borda.
   await admin.setViewportSize({width:1440,height:1000})
-  const monthStyle=await nativeStyle(admin.getByLabel('Mês',{exact:true}))
-  expect(monthStyle.arrow).toContain('data:image/svg+xml')
-  expect(monthStyle.paddingRight).toBe('36px')
+  const periodStyle=await admin.getByLabel('Período',{exact:true}).evaluate(el=>{
+   const css=getComputedStyle(el);return {height:el.getBoundingClientRect().height,radius:css.borderRadius}
+  })
+  expect(periodStyle.height).toBe(46)
   await admin.getByRole('navigation').getByRole('button',{name:'Assistências',exact:true}).click()
-  const assistance=admin.getByLabel('Filtrar assistências')
-  expect(await nativeStyle(assistance)).toEqual(monthStyle)
+  const assistance=admin.getByRole('combobox',{name:'Filtrar assistências'})
+  expect(await assistance.evaluate(el=>{
+   const css=getComputedStyle(el);return {height:el.getBoundingClientRect().height,radius:css.borderRadius}
+  })).toEqual(periodStyle)
   await assistance.focus()
-  expect((await nativeStyle(assistance)).border).toBe('rgb(34, 183, 171)')
+  await expect(assistance).toBeFocused()
+  await assistance.press('ArrowDown')
+  await expect(admin.getByRole('listbox',{name:'Filtrar assistências'})).toBeVisible()
+  await assistance.press('Escape')
   for(const type of ['Gerente','Tecnico','Cliente','Master']){
    const page=type==='Master' ? admin:await makePage(type)
    for(const width of [1440,390,320]){
@@ -100,10 +102,10 @@ const output=path.resolve(__dirname,'../../temp/tenant-verification/dropdowns')
     await page.getByRole('navigation').getByRole('button',{name:'Ordens de serviço',exact:true}).click()
     await page.getByRole('button',{name:'Gerar OS',exact:true}).click()
     let dialog=page.getByRole('dialog')
-    const client=dialog.getByLabel('Cliente',{exact:true})
-    expect((await nativeStyle(client)).arrow).toBe(monthStyle.arrow)
-    expect((await nativeStyle(client)).paddingRight).toBe('36px')
-    await client.selectOption('1');await expect(client).toHaveValue('1');expect(errors).toEqual([])
+    const client=dialog.getByRole('combobox',{name:'Cliente',exact:true})
+    await client.click()
+    await page.getByRole('option',{name:'Cliente de teste',exact:true}).click()
+    await expect(client).toContainText('Cliente de teste');expect(errors).toEqual([])
     await page.screenshot({path:path.join(output,'formulario-os.png')})
     await dialog.getByRole('button',{name:'Cancelar',exact:true}).click()
     await page.getByRole('navigation').getByRole('button',{name:'Solicitações',exact:true}).click()
@@ -125,6 +127,6 @@ const output=path.resolve(__dirname,'../../temp/tenant-verification/dropdowns')
    if(type!=='Master')await page.close()
   }
   expect(errors).toEqual([])
-  console.log(JSON.stringify({searchAndSelection:'ok',keyboard:'ok',outsideAndEscape:'ok',responsive:[320,390,1440],roles:['Master','Gerente','Tecnico','Cliente'],nativeSelects:'ok',requestStatus:'ok'}))
+  console.log(JSON.stringify({searchAndSelection:'ok',keyboard:'ok',outsideAndEscape:'ok',responsive:[320,390,1440],roles:['Master','Gerente','Tecnico','Cliente'],sharedSelects:'ok',requestStatus:'ok'}))
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

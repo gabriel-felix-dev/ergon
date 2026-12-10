@@ -1,0 +1,150 @@
+{
+  "conferencias_api": [
+    {
+      "rota": "/auth/me",
+      "status": 401
+    },
+    {
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "rota": "/auth/me",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/os?ativo=todos",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/solicitacoes?ativo=todos",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/mensalidades",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/fornecedores",
+      "status": 403
+    },
+    {
+      "rota": "/operacao/receitas",
+      "status": 403
+    },
+    {
+      "rota": "/operacao/despesas",
+      "status": 403
+    },
+    {
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "rota": "/auth/me",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/os",
+      "status": 200
+    },
+    {
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "rota": "/auth/me",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/os",
+      "status": 200
+    },
+    {
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "rota": "/auth/me",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/os?ativo=todos",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/solicitacoes?ativo=todos",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/mensalidades",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/fornecedores",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/receitas",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/despesas",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/dashboard",
+      "status": 200
+    },
+    {
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "rota": "/auth/me",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/os",
+      "status": 200
+    },
+    {
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "rota": "/auth/me",
+      "status": 200
+    },
+    {
+      "rota": "/operacao/os",
+      "status": 200
+    },
+    {
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "rota": "/auth/login",
+      "status": 401
+    },
+    {
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "rota": "/assistencias",
+      "status": 200
+    },
+    {
+      "rota": "/cobrancas?mes=12&ano=2026",
+      "status": 200
+    }
+  ],
+  "total": 35,
+  "banco_conferido": true,
+  "sessao_antiga_recusada": true,
+  "cliente_compartilhado": true,
+  "navegador_wayne_kent": true,
+  "testes_automatizados_aprovados": 15
+}

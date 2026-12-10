@@ -133,3 +133,33 @@ def logout(token):
     with transaction() as connection:
         execute(connection, '''UPDATE public."Administrador" SET "VersaoSessao" = "VersaoSessao" + 1
             WHERE "Id" = %s''', (user['id'],))
+
+
+def change_password(token, data):
+    user = principal(token)
+    password = validate_password(data.get('novaSenha'))
+    if password != data.get('confirmacaoSenha'):
+        raise AccessError('A nova senha e a confirmação não conferem')
+    current = data.get('senhaAtual')
+    if not isinstance(current, str) or not current or len(current) > 1024:
+        raise AccessError('Informe a senha atual')
+    table = 'Administrador' if user['kind'] == 'admin' else (
+        'ClienteConta' if user['tipo'] == 'Cliente' else 'GerenteAssistencia')
+    with transaction() as connection:
+        row = one(connection, f'''SELECT "SenhaHash","Email" FROM public."{table}"
+            WHERE "Id"=%s FOR UPDATE''', (user['id'],))
+        # Confere a versão da sessão novamente depois do lock para tratar trocas simultâneas.
+        principal(token)
+        if not row or not verify_password(current, row['SenhaHash']):
+            raise AccessError('Senha atual incorreta', 403)
+        digest = password_hash(password)
+        execute(connection, f'''UPDATE public."{table}" SET "SenhaHash"=%s,
+            "VersaoSessao"="VersaoSessao"+1 WHERE "Id"=%s''', (digest,user['id']))
+        if table == 'Administrador':
+            execute(connection, '''UPDATE public."RecuperacaoSenha" SET "UsadoEm"=NOW()
+                WHERE "IdAdministrador"=%s AND "UsadoEm" IS NULL''', (user['id'],))
+        else:
+            execute(connection, '''UPDATE public."TokenAssistencia" SET "UsadoEm"=NOW()
+                WHERE LOWER("Email")=LOWER(%s) AND "Finalidade" IN ('Recuperacao','PrimeiraSenha')
+                  AND "UsadoEm" IS NULL''', (row['Email'],))
+    return {'mensagem':'Senha alterada. Entre novamente com a nova senha.'}

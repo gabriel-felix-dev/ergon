@@ -1,0 +1,66 @@
+{
+  "publicado_em_utc": "2026-12-10T03:02:27.773344+00:00",
+  "url": "https://ergon-web-cre.pages.dev",
+  "deploy_interface": "56608295-7544-4a36-934f-e9fdae71fa3e",
+  "alteracao": "Barras proporcionais à participação de cada plano no total de assistências",
+  "build": "aprovado",
+  "cenarios_locais": 12,
+  "casos_conferidos": [
+    "30/30 = 50%/50%",
+    "15/45 = 25%/75%",
+    "0/60 = 0%/100%",
+    "0/0 sem preenchimento"
+  ],
+  "verificacao_online": {
+    "resultado": "aprovado",
+    "url": "https://ergon-web-cre.pages.dev",
+    "total": 61,
+    "base_do_calculo": "quantidade / total de assistências",
+    "larguras": [
+      1440,
+      390,
+      320
+    ],
+    "observacoes": [
+      {
+        "width": 1440,
+        "plano": "Premium",
+        "quantidade": 41,
+        "percentual": 67.21311475409836
+      },
+      {
+        "width": 1440,
+        "plano": "Básico",
+        "quantidade": 20,
+        "percentual": 32.78688524590164
+      },
+      {
+        "width": 390,
+        "plano": "Premium",
+        "quantidade": 41,
+        "percentual": 67.21311475409836
+      },
+      {
+        "width": 390,
+        "plano": "Básico",
+        "quantidade": 20,
+        "percentual": 32.78688524590164
+      },
+      {
+        "width": 320,
+        "plano": "Premium",
+        "quantidade": 41,
+        "percentual": 67.21311475409836
+      },
+      {
+        "width": 320,
+        "plano": "Básico",
+        "quantidade": 20,
+        "percentual": 32.78688524590164
+      }
+    ],
+    "gravacoes_executadas": 0
+  },
+  "publicacao_apenas_frontend": true,
+  "api_preservada": true
+}

@@ -3,7 +3,7 @@ const lists = new Set(['clientes','dispositivos','usuarios','pecas','servicos','
 export function tenantPath(view, { active = 'ativos', status = 'todos', roleFilter = 'todos', employee = '', period, page = 1, searchTerm = '' } = {}) {
   if (['perfil','assistencia'].includes(view)) return `/${view}`
   if (view === 'inicio') return '/resumo'
-  if (view === 'mensalidades') return '/mensalidades'
+  if (view === 'mensalidades') return `/mensalidades?mes=${Number(period.slice(5))}&ano=${period.slice(0,4)}`
   if (!lists.has(view) && view !== 'dashboard') return null
   const params = new URLSearchParams({ ativo:active, status, tipo:roleFilter,
     ...(employee ? (view === 'os' ? {responsavel:employee} : {usuario:employee}) : {}),

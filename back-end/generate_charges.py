@@ -1,4 +1,4 @@
-"""Execute diariamente por um agendador para emitir cobranças no dia 15."""
+"""Execute diariamente: emite o próximo período no último dia do mês, com vencimento dia 15."""
 import services
 
 if __name__ == '__main__':

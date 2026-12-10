@@ -1,0 +1,53 @@
+{
+  "publicado_em_utc": "2026-12-10T01:53:22.316181+00:00",
+  "origem": "qa-ergon/alterações ergon.md",
+  "url": "https://ergon-web-cre.pages.dev",
+  "api_versao": "2fbaca2b-fc85-4d09-901e-bb35df3631fd",
+  "deploy_interface": "19f507e6-160e-472a-8ca2-3e89eb7d7042",
+  "migracao": "011",
+  "backup_privado_concluido": true,
+  "planos_com_descricao": 2,
+  "precos_categorias_preservados": true,
+  "cobrancas_preservadas": 484,
+  "contas_com_credenciais_preservadas": 2251,
+  "registros_financeiros_inalterados": true,
+  "credenciais_inalteradas": true,
+  "testes_backend": 97,
+  "verificacoes_novos_recursos_interface": 231,
+  "verificacoes_regressao_interface": 155,
+  "ciclos_excluir_regenerar": 6,
+  "alteracoes": [
+    "Descrição detalhada editável dos planos",
+    "Painel de plano contratado em Minha assistência",
+    "Revisão de cobrança com 25 itens, carregar mais 25 e carregar todas",
+    "Troca de senha autenticada para todos os perfis com validação da senha atual e revogação de sessões antigas",
+    "Coluna Plano do Financeiro sem tipo de cobrança"
+  ],
+  "artefatos": {
+    "front-end/dist/index.html": "e48cf691638e409cf972f0ddd19653af452cd3ee8885efeff75888275d407fa6",
+    "front-end/dist/assets/html2canvas.esm-DXEQVQnt.js": "7b07a9ca175c614e8e7de447198d35b0d161dd50db2c63b5f7fd6ea0e1e876f2",
+    "front-end/dist/assets/index-ChHCIqRB.js": "57c0c98fdb3a168d6e6baf3c5113f4dca1556f41d008052148f318173b35d88e",
+    "front-end/dist/assets/index-Mh3UPXnd.css": "3dc655075824af19a36441da1cdd1211a5e0c9f1331a50d9bc71664274b74030",
+    "front-end/dist/assets/index.es-b-Xm1Asz.js": "07b8d0a5a99a4606898e923ec25bcb8458d3baf0d3490b410189e3e51d99fe5e",
+    "front-end/dist/assets/purify.es-CvZeefXj.js": "4b465c6f9cb8c514e967b64b2b62df51981053c4508a656ce0c4b08e53fc2413",
+    "front-end/dist/assets/reportPdf-Dv9Q32_R.js": "7c434205a56baa78be64b7dc26608475e0c8b88933a4cdb846dd9631c167fc6a"
+  },
+  "verificacao_online": {
+    "resultado": "aprovado",
+    "url": "https://ergon-web-cre.pages.dev",
+    "descricao_planos": true,
+    "painel_plano_contratado": true,
+    "carregamento_25_50_todas": true,
+    "menu_alterar_senha": true,
+    "validacao_api_senha": true,
+    "financeiro_coluna_plano_limpa": true,
+    "larguras": [
+      1440,
+      390,
+      320
+    ],
+    "planos_editados": 0,
+    "cobrancas_geradas": 0,
+    "senhas_reais_alteradas": 0
+  }
+}

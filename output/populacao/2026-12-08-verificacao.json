@@ -1,0 +1,176 @@
+{
+  "verificacoes_api": 31,
+  "resultado": "todas passaram",
+  "perfis": [
+    "Gerente",
+    "Tecnico",
+    "Cliente"
+  ],
+  "planos": [
+    "Basico",
+    "Premium"
+  ],
+  "isolamento_entre_assistencias": "validado",
+  "totais_banco_com_dados_anteriores": {
+    "assistencias": 61,
+    "clientes": 1726,
+    "ordens": 3305
+  },
+  "chamadas": [
+    {
+      "metodo": "POST",
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/os?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/clientes?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/pecas?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/servicos?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/solicitacoes?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/receitas?pagina=1&limite=100",
+      "status": 403
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/despesas?pagina=1&limite=100",
+      "status": 403
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/fornecedores?pagina=1&limite=100",
+      "status": 403
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/os/3315",
+      "status": 200
+    },
+    {
+      "metodo": "POST",
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/os?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "POST",
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/os?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/dispositivos?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "POST",
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/os?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/clientes?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/pecas?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/servicos?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/solicitacoes?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/receitas?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/despesas?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/fornecedores?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/os/3342",
+      "status": 200
+    },
+    {
+      "metodo": "POST",
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/os?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "POST",
+      "rota": "/auth/login",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/os?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/dispositivos?pagina=1&limite=100",
+      "status": 200
+    },
+    {
+      "metodo": "GET",
+      "rota": "/operacao/os/3315",
+      "status": 404
+    }
+  ]
+}

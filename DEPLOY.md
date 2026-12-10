@@ -86,11 +86,17 @@ Pressione `q` para sair do `less`. No editor gráfico, copie o conteúdo inteiro
 
 | Estado do banco | O que executar, nesta ordem |
 | --- | --- |
-| Banco novo e vazio | `script-ergon.sql`, `migracao-001-multi-tenant.sql`, `migracao-002-os-pecas-conclusao.sql`, `migracao-003-preco-unitario-os.sql`, `migracao-004-preco-cadastro-peca.sql`, `migracao-005-cobranca-soft-delete.sql`, `migracao-006-servicos.sql`, `supabase-hardening.sql` |
-| Já tem as tabelas administrativas, sem a operação multi-tenant | Faça backup e aplique as migrações 001, 002, 003, 004, 005 e 006 uma única vez cada, nessa ordem; aplique também o hardening se ainda não foi aplicado. |
+| Banco novo e vazio | `script-ergon.sql`, `migracao-001-multi-tenant.sql`, `migracao-002-os-pecas-conclusao.sql`, `migracao-003-preco-unitario-os.sql`, `migracao-004-preco-cadastro-peca.sql`, `migracao-005-cobranca-soft-delete.sql`, `migracao-006-servicos.sql`, `migracao-007-exclusao-periodo-cobrancas.sql`, `migracao-008-exclusao-cobrancas-selecionadas.sql`, `migracao-009-cobrancas-avulsas-complemento.sql`, `migracao-010-reemissao-periodo-cobrancas.sql`, `migracao-011-descricao-planos.sql`, `supabase-hardening.sql` |
+| Já tem as tabelas administrativas, sem a operação multi-tenant | Faça backup e aplique as migrações 001, 002, 003, 004, 005, 006, 007, 008, 009, 010 e 011 uma única vez cada, nessa ordem; aplique também o hardening se ainda não foi aplicado. |
 | Já tem a migração 001 | Faça backup e aplique `migracao-002-os-pecas-conclusao.sql` uma vez, antes de publicar a API atual. Se a tabela `OrdemServicoPeca` já existe, a migração 002 já foi aplicada. Aplique então a migração 003, uma vez, para adicionar `ValorUnitario`. Aplique a migração 004 se o cadastro `Peca` ainda não tiver `ValorUnitario`. Aplique em seguida a migração 005, se `CobrancaAssinatura.Ativo` ainda não existir, antes da API nova. |
 
 Aplique `migracao-006-servicos.sql` uma vez, após a 005 e antes desta API. Ela cria o catálogo e os vínculos de serviços, adiciona `OrdemServico.ValorServico` com zero nos registros existentes e mantém valores antigos, pagamentos, receitas e estoques. Os novos serviços serão cobrados além das peças e da mão de obra.
+
+Aplique também `migracao-007-exclusao-periodo-cobrancas.sql` antes da API que permite excluir cobranças por período. Ela é idempotente, cria somente o controle de competências excluídas e suas restrições de acesso; não modifica nem exclui cobranças existentes. A exclusão definitiva só ocorre quando o Master confirma a competência na interface, e é bloqueada se qualquer cobrança do período estiver paga.
+
+Antes desta API, aplique `migracao-008-exclusao-cobrancas-selecionadas.sql`. Ela é idempotente, cria somente o controle das cobranças removidas por assistência/competência e não altera cobranças existentes. Faça backup antes da migração. A nova seleção na Lista de pagamentos é exclusiva do Master; preserva as pagas e não substitui a exclusão total por período.
+
+A migração `migracao-009-cobrancas-avulsas-complemento.sql` acrescenta os campos de cobrança, o controle de requisições avulsas e a unicidade parcial das mensalidades. Faça backup e publique a API compatível com esse índice junto da migração; valores, pagamentos e competências existentes são preservados. A criação de avulsas foi removida; os dados históricos permanecem consultáveis.
 
 **Não execute `script-ergon.sql` em banco existente.** A migração 001 usa uma transação e não deve ser repetida depois do sucesso. O hardening pode ser reaplicado no Supabase. Faça backup antes de modificar um banco com dados.
 
@@ -315,7 +321,7 @@ Alterar `VITE_API_URL` exige um novo build do Pages. Alterar os segredos do back
 4. Entre como gerente pela opção **Assistência**, convide um técnico, cadastre um cliente e um dispositivo e crie uma OS. Confira o email de primeira senha do cliente e as notificações de status.
 5. Conclua uma OS, registre o pagamento e confira a receita. Confira as permissões de Básico e Premium, inclusive o acesso ao financeiro e ao chat.
 6. Teste a recuperação de senha usando o email mais recente. Links de recuperação vencem em 30 minutos; não divulgue seus tokens.
-7. No Worker `ergon-api`, confira **Triggers / Cron Triggers**: deve existir `0 12 * * *`. Ele verifica as cobranças às 12h UTC, **9h na Bahia**, e emite as pendentes do mês a partir do dia 15. Confira a execução nos logs conforme os [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
+7. No Worker `ergon-api`, confira **Triggers / Cron Triggers**: deve existir `0 12 * * *`. Ele verifica as cobranças às 12h UTC, **9h na Bahia**, e emite as pendentes no último dia do mês, com vencimento no dia 15 do mês seguinte. Confira a execução nos logs conforme os [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
 
 O empacotamento e `/api/health` não comprovam esses fluxos. Não rode testes automatizados que limpam tabelas contra o banco de produção.
 
@@ -510,3 +516,26 @@ O Cron da Cloudflare não existe no Flask local. Para acionar manualmente a emis
 | Worker apresenta erro 1102 | Confira os logs e os limites de CPU do plano Cloudflare usado, especialmente durante a autenticação. |
 
 Antes de apresentar o sistema, confira login, gravação e email no ambiente escolhido. Se o Supabase estiver pausado, retome o projeto pelo painel e repita a conferência.
+
+
+## Atualização do QA de períodos e Financeiro (09/12/2026)
+
+Esta atualização mantém o esquema até 009 e não exige migração adicional. Preserve valores, pagamentos e competências existentes. Publique primeiro a API, depois o frontend com `VITE_API_URL` apontando para a API de produção. Confirme o cron `0 12 * * *`, agora responsável por gerar o próximo período no último dia do mês anterior.
+
+Valide o mês selecionado e vencimento no dia 15 do mesmo mês, o modal de revisão da emissão, o PDF da simulação, a ausência de criação de avulsas e o menu Financeiro do gerente com filtro mensal. Use `front-end/tests/qa-period-finance.cjs` somente com servidor local; a conferência em produção deve consultar dados, baixar o PDF e abrir/cancelar o modal sem emitir cobranças de teste. A API de projeção retorna os detalhes em `Cobrancas`, com `Emitida` indicando mensalidades existentes.
+
+
+## Reemissão após exclusão de período (09/12/2026)
+
+A exclusão total é permitida somente ao Administrador Master e não cancela mais a competência. Depois de excluir as cobranças em aberto de um período, o usuário pode revisar e emitir novas mensalidades, mantendo a unicidade por assistência/mês e os preços dos planos vigentes. A proteção para qualquer cobrança paga do período continua ativa, inclusive pagamentos simultâneos e registros ocultos.
+
+Publique a API atualizada, faça backup e aplique `migracao-010-reemissao-periodo-cobrancas.sql`, depois publique o frontend. A API nova ignora os antigos bloqueios globais; a migração remove os marcadores legados e as exclusões selecionadas associadas a esses mesmos períodos. Cobranças e pagamentos existentes não são alterados. Exclusões selecionadas de outras competências são preservadas. Na nova exclusão total, a API limpa também os controles de exclusão selecionada daquele período.
+
+Valide com `test_admin_charges.py` e `test_billing_schedule.py` no PostgreSQL local descartável. Rode `front-end/tests/billing-period-delete.cjs` para excluir/regenerar duas vezes por largura (1440, 390 e 320), verificar Master/Comum e proteção dos pagamentos. Em produção, confirme que janeiro/2027 aparece na simulação e permite abrir a revisão; não emita cobranças nem exclua dados financeiros apenas para testar a publicação.
+
+
+## QA de planos e senha (09/12/2026)
+
+Faça backup e aplique `migracao-011-descricao-planos.sql` **antes** da API nova. A alteração é aditiva e compatível com a API anterior; não modifica valores, categorias, permissões, contas ou cobranças. A migração preenche a descrição dos planos existentes uma única vez. Depois publique a API e a interface com a URL de produção.
+
+Confira as descrições no formulário de planos e no painel Plano contratado do gerente, a revisão de cobrança com 25 itens e as duas opções de carregamento, a coluna Plano do Financeiro e o menu Alterar senha em ambas as áreas. Em produção, abra e cancele formulários para validar a interface; mudanças reais de senha são testadas somente nas contas descartáveis locais. Confira que as credenciais e os registros financeiros de produção foram preservados após a migração.

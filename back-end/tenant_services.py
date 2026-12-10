@@ -6,7 +6,7 @@ import re
 
 import auth
 from db import all_rows, execute, one, transaction
-from services import RuleError, amount, email_value, positive_id, required
+from services import RuleError, amount, charge_with_due_date, email_value, positive_id, required
 import tenant_auth
 
 OS_STATUS = ('Em aberto', 'Em andamento', 'Aguardando peças', 'Concluída', 'Cancelada', 'Paga')
@@ -831,14 +831,21 @@ def dashboard(user, filters):
         return _overview(c, user, financial_period=period)
 
 
-def subscription_charges(user):
+def subscription_charges(user, filters=None):
     manager(user)
+    month = year = None
+    if filters is not None and ('mes' in filters or 'ano' in filters):
+        month, year = positive_id(filters.get('mes'), 'Mês'), positive_id(filters.get('ano'), 'Ano')
+        from services import validate_charge_period
+        validate_charge_period(month, year)
     with transaction(read_only=True) as c:
-        return all_rows(c, '''SELECT b."Id",b."Mes",b."Ano",b."Valor",b."Paga",b."DataPagamento",b."GeradoEm",
+        return [charge_with_due_date(row) for row in all_rows(c, '''SELECT b."Id",b."Mes",b."Ano",b."Valor",b."Paga",b."DataPagamento",b."GeradoEm",b."Tipo",b."Complemento",b."DataVencimento",
             p."Nome" AS "Plano" FROM public."CobrancaAssinatura" b
             JOIN public."AssistenciaTecnica" a ON a."Id"=b."IdAssistenciaTecnica"
             JOIN public."PlanoAssinatura" p ON p."Id"=b."IdPlanoAssinatura"
-            WHERE b."Ativo" AND b."IdAssistenciaTecnica"=%s ORDER BY b."Ano" DESC,b."Mes" DESC,b."Id" DESC''', (user['assistenciaId'],))
+            WHERE b."Ativo" AND b."IdAssistenciaTecnica"=%s
+              AND (%s::int IS NULL OR (b."Mes"=%s AND b."Ano"=%s))
+            ORDER BY b."Ano" DESC,b."Mes" DESC,b."Id" DESC''', (user['assistenciaId'],month,month,year))]
 
 
 def pay_subscription(user, charge_id, data):
@@ -872,7 +879,15 @@ def business(user, data=None):
             if len(out['Endereco']) > 255:
                 raise RuleError('Endereço deve ter no máximo 255 caracteres')
             execute(c, 'UPDATE public."AssistenciaTecnica" SET ' + ','.join(f'"{k}"=%s' for k in out) + ' WHERE "Id"=%s', (*out.values(), user['assistenciaId']))
-        return one(c, '''SELECT "Id","Nome","Documento","Email","Telefone","Endereco","Logradouro","Numero","Complemento","Bairro","Cep","Cidade","Estado" FROM public."AssistenciaTecnica" WHERE "Id"=%s''', (user['assistenciaId'],))
+        row = one(c, '''SELECT a."Id",a."Nome",a."Documento",a."Email",a."Telefone",a."Endereco",
+            a."Logradouro",a."Numero",a."Complemento",a."Bairro",a."Cep",a."Cidade",a."Estado",
+            p."Id" AS "PlanoId",p."Nome" AS "PlanoNome",p."ValorMensal" AS "PlanoValorMensal",
+            p."Categoria" AS "PlanoCategoria",p."Descricao" AS "PlanoDescricao",p."Ativo" AS "PlanoAtivo"
+            FROM public."AssistenciaTecnica" a JOIN public."PlanoAssinatura" p ON p."Id"=a."IdPlanoAssinatura"
+            WHERE a."Id"=%s''', (user['assistenciaId'],))
+        if row:
+            row['PlanoContratado'] = {key:row.pop('Plano'+key) for key in ('Id','Nome','ValorMensal','Categoria','Descricao','Ativo')}
+        return row
 
 
 def initiate_email_change(c, user, member, new_email, send_link):

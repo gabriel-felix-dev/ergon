@@ -1,9 +1,5 @@
 .tenant-shell .sidebar nav { margin-top:32px; overflow-y:auto }
 .tenant-shell .sidebar-foot { overflow-wrap:anywhere }
-.tenant-filters { flex-wrap:wrap; justify-content:flex-end; align-items:flex-end }
-.tenant-filters > input,.tenant-filters > select { height:46px; min-height:46px }
-.tenant-shell .tenant-filters .period-field { margin:0 }
-.tenant-filters input { max-width:210px }
 .tenant-modal { width:min(850px,100%); max-width:850px }
 .tenant-fieldset { border:0; padding:0; margin:0; min-width:0 }
 .tenant-fieldset h3 { margin:24px 0 12px }
@@ -43,7 +39,6 @@
 .financial-form .form-grid { gap:16px 14px; align-items:start }
 .tenant-modal .device-form { gap:20px 14px; align-items:start }
 .device-form .field { margin:0 }
-.device-form .field > label,.device-form .field > span { line-height:20px; margin-bottom:8px }
 .period-navigation { display:flex; justify-content:center; align-items:flex-end; gap:10px; margin:0 auto 28px }
 .period-navigation .period-field { margin:0; min-width:0; width:220px }
 .period-navigation .period-field > span { text-align:center }
@@ -138,7 +133,7 @@
 .chat-input input { flex:1; min-width:0 }
 .tenant-shell .table-wrap td { white-space:nowrap }
 .tenant-shell .table-wrap table { min-width:660px }
-.tenant-filters>input,.chat-input>input { border:1px solid #dfe7ec; border-radius:8px; background:#fff; padding:11px 12px; color:inherit; font-size:.85rem }
+.chat-input>input { border:1px solid #dfe7ec; border-radius:8px; background:#fff; padding:11px 12px; color:inherit; font-size:.85rem }
 .tenant-shell .table-wrap .text-button { margin-right:12px }
 .tenant-pagination { display:flex; align-items:center; justify-content:flex-end; gap:16px; margin-top:20px; flex-wrap:wrap }
 .tenant-pagination span { font-size:.85rem; color:#3d5163 }

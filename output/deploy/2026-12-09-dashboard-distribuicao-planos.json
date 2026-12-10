@@ -1,0 +1,45 @@
+{
+  "publicado_em_utc": "2026-12-10T02:57:02.902556+00:00",
+  "origem": "qa-ergon/alterações ergon.md",
+  "url": "https://ergon-web-cre.pages.dev",
+  "deploy_interface": "b8d64bc1-8e4d-42fc-a1dc-3de79c1281a9",
+  "publicacao_apenas_frontend": true,
+  "api_versao_preservada": "2fbaca2b-fc85-4d09-901e-bb35df3631fd",
+  "migracao_adicional": false,
+  "build": "aprovado",
+  "cenarios_visuais_locais": 12,
+  "verificacao_online": {
+    "resultado": "aprovado",
+    "url": "https://ergon-web-cre.pages.dev",
+    "total_assistencias": 61,
+    "planos": [
+      {
+        "Assistencias": 41,
+        "Plano": "Premium"
+      },
+      {
+        "Assistencias": 20,
+        "Plano": "Básico"
+      }
+    ],
+    "titulo_centralizado": true,
+    "nomes_em_destaque": true,
+    "barras_proporcionais": true,
+    "total_no_rodape": true,
+    "larguras": [
+      1440,
+      390,
+      320
+    ],
+    "gravacoes_executadas": 0
+  },
+  "artefatos": {
+    "front-end/dist/index.html": "865ce4f32cb29f9fb7ab32a8989bada3a2b94a1e6860ca2cc1e821fb486ec314",
+    "front-end/dist/assets/html2canvas.esm-DXEQVQnt.js": "7b07a9ca175c614e8e7de447198d35b0d161dd50db2c63b5f7fd6ea0e1e876f2",
+    "front-end/dist/assets/index-DqZqfWvz.js": "0311ea80bb98bd30eab67a3559a4eaedf6f640bbfd92daa4610d1f74707167c6",
+    "front-end/dist/assets/index-fbnmZkyM.css": "1d6d5f89265b314bf2090c67106f0768905463d808ec2b610fe22290d4a705a6",
+    "front-end/dist/assets/index.es-D3mio4xk.js": "60f12b7423f52e6daaba1917914a5a7eae06be4f8ab8969c76f952ae874e9528",
+    "front-end/dist/assets/purify.es-CvZeefXj.js": "4b465c6f9cb8c514e967b64b2b62df51981053c4508a656ce0c4b08e53fc2413",
+    "front-end/dist/assets/reportPdf-DLWXqK5K.js": "1b496db0aa989783892afb738608525c2937fe0a9df039fbbf6e00a6e2519907"
+  }
+}

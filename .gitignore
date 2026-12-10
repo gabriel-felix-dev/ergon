@@ -16,3 +16,4 @@ back-end/.venv-workers*/
 back-end/python_modules/
 back-end/pylock.toml
 temp/tenant-verification/
+temp/pdfs/

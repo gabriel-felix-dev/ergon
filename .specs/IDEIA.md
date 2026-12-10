@@ -24,7 +24,7 @@ Não há processamento bancário: pagamentos continuam sendo registros manuais. 
 - Planos têm nome e valor mensal configurados por Master. A cobrança copia o valor do plano no momento da emissão. Alterações de plano afetam apenas emissões futuras.
 - O primeiro Master é criado por comando local com dados em variáveis de ambiente. Não existe registro público de administrador.
 - Convites administrativos mantêm uso único sem vencimento. Convites operacionais têm prazo de 24 horas; recuperação, primeira senha e confirmação de email de cliente têm prazo de 30 minutos. Reenvio invalida o convite anterior.
-- A emissão idempotente ocorre a partir do dia 15 pelo Cron Trigger diário do Worker, ao acessar as telas administrativas ou por comando local.
+- O período de arrecadação vence no dia 15 do próprio mês. A emissão automática idempotente prepara o próximo período no último dia do mês anterior, pelo Cron Trigger diário do Worker, ao acessar as telas administrativas ou por comando local. A emissão manual exige revisão e confirmação; a simulação baixa um PDF sem emitir cobranças.
 - A equipe registra a quitação manualmente; o Ergon não processa pagamentos.
 - Dados pessoais do cliente são separados por vínculo; a conta de acesso é identificada pelo email. Trocar o email requer confirmação no novo endereço e altera somente o vínculo selecionado.
 - A troca para Básico exige que a equipe já respeite seus limites. O último gerente ativo não pode ser desativado ou rebaixado.
@@ -34,3 +34,5 @@ Não há processamento bancário: pagamentos continuam sendo registros manuais. 
 ## Validação
 
 A validação usa PostgreSQL local descartável, envio de email simulado, roteiro por navegador e empacotamento do Worker sem publicação. Resultados e limites da verificação ficam em `VERSION.md`.
+
+- Exclusão total de cobranças de um período é exclusiva do Master, exige confirmação da competência e é bloqueada se houver pagamento. A competência pode ser emitida novamente após a exclusão; não existe cancelamento global permanente.

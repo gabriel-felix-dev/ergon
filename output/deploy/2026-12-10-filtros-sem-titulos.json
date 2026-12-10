@@ -1,0 +1,20 @@
+{
+  "publicado_em_utc": "2026-12-10T04:06:42.003609+00:00",
+  "url": "https://ergon-web-cre.pages.dev",
+  "deploy_interface": "4ae24bf2-d5fc-4590-b975-c4bc2bacdd5d",
+  "alteracao": "Removidos títulos visíveis de todos os campos de filtros, incluindo período e pesquisa de assistências",
+  "nomes_acessiveis_preservados": true,
+  "build": "aprovado",
+  "telas_revisadas": 18,
+  "conferencias_layout_online": 90,
+  "larguras": [
+    320,
+    390,
+    768,
+    1366,
+    1920
+  ],
+  "menus_teclado_busca": "aprovados",
+  "rotulos_formularios_preservados": true,
+  "verificacao_producao": "aprovada"
+}

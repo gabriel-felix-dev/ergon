@@ -1,0 +1,49 @@
+{
+  "publicado_em_utc": "2026-12-10T01:02:50.742496+00:00",
+  "url": "https://ergon-web-cre.pages.dev",
+  "api_versao": "a5135c57-b046-4a37-af67-750ff743a430",
+  "deploy_interface": "762a4e01-ebf2-4797-a842-7ebb13f342f8",
+  "cobrancas_preservadas": 423,
+  "registros_financeiros_inalterados": true,
+  "migracao_adicional": false,
+  "cron": "0 12 * * *",
+  "testes_backend": 93,
+  "testes_cache": 3,
+  "verificacoes_interface_locais": 155,
+  "pdf_renderizado_inspecionado": true,
+  "periodo_01_2027_excluido_anteriormente_preservado": true,
+  "alteracoes": [
+    "Dropdowns padronizados para filtros e formulários",
+    "Filtros de período comuns com setas próximas",
+    "Vencimento dia 15 do próprio período",
+    "Emissão automática do próximo período no último dia do mês anterior",
+    "Modal de revisão antes da geração",
+    "PDF da simulação detalhada",
+    "Criação de avulsas removida",
+    "Financeiro do gerente com filtro mensal"
+  ],
+  "artefatos": {
+    "front-end/dist/index.html": "03fede9aaefeb45e070c213cbd79f45813060975e3c895b13b14776a2fc00161",
+    "front-end/dist/assets/html2canvas.esm-DXEQVQnt.js": "7b07a9ca175c614e8e7de447198d35b0d161dd50db2c63b5f7fd6ea0e1e876f2",
+    "front-end/dist/assets/index-0KLvZ1iL.css": "7f6b0ed52c44015443f4453c34e396aad5c6e9b4529eddd46b1160fcc3427743",
+    "front-end/dist/assets/index-BlpSY69X.js": "03e11901a8b356fb4381feaedc921ff652b457b3863186d33fe605e39e59b783",
+    "front-end/dist/assets/index.es-BGDPMEfs.js": "70a8fc7f4a417b8c2a02cbede76a02b0dacecdb24c1af57317440c1f06016dd7",
+    "front-end/dist/assets/purify.es-CvZeefXj.js": "4b465c6f9cb8c514e967b64b2b62df51981053c4508a656ce0c4b08e53fc2413",
+    "front-end/dist/assets/reportPdf-Rni_1irE.js": "f56c527a0e9b52246f96562dd4109dd0b68c713046fd9e9e75680caebe884cfd"
+  },
+  "origem": "qa-ergon/alterações ergon.md",
+  "verificacao_online": {
+    "resultado": "aprovado",
+    "url": "https://ergon-web-cre.pages.dev",
+    "cobrancas_conferidas": 423,
+    "vencimento_no_mes_selecionado": true,
+    "modal_revisao": true,
+    "pdf": true,
+    "dropdowns": true,
+    "financeiro_filtrado": true,
+    "avulsas_removidas": true,
+    "desktop": true,
+    "celular": true,
+    "gravacoes_executadas": 0
+  }
+}

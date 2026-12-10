@@ -1,0 +1,46 @@
+{
+  "publicado_em_utc": "2026-12-10T01:29:08.950206+00:00",
+  "url": "https://ergon-web-cre.pages.dev",
+  "api_versao": "4fad9ae3-5b56-449b-80fc-f8aab94b7be9",
+  "deploy_interface": "c74ec802-cf41-4b25-8ec1-5a8e855998db",
+  "migracao": "010",
+  "backup_privado_concluido": true,
+  "cobrancas_preservadas": 423,
+  "registros_financeiros_inalterados": true,
+  "bloqueios_globais_restantes": 0,
+  "exclusoes_selecionadas_preservadas": 61,
+  "master_pode_excluir_periodos": true,
+  "periodos_podem_ser_gerados_novamente": true,
+  "janeiro_2027_liberado": true,
+  "protecao_pagamentos_preservada": true,
+  "testes_backend": 41,
+  "verificacoes_interface": 155,
+  "ciclos_excluir_regenerar_locais": 6,
+  "cron": "0 12 * * *",
+  "artefatos": {
+    "front-end/dist/index.html": "53760e819a7d466861a738df2658da043097410dc601d9069740080c067205fd",
+    "front-end/dist/assets/html2canvas.esm-DXEQVQnt.js": "7b07a9ca175c614e8e7de447198d35b0d161dd50db2c63b5f7fd6ea0e1e876f2",
+    "front-end/dist/assets/index-0KLvZ1iL.css": "7f6b0ed52c44015443f4453c34e396aad5c6e9b4529eddd46b1160fcc3427743",
+    "front-end/dist/assets/index-5LEBVemJ.js": "1fac054c3a22ff1a2d18ca182a777fd73e20a570cce2dba5c112feae81dc98f1",
+    "front-end/dist/assets/index.es-D9gSEaaG.js": "79c941d14a43029c0b78a415d41edaa598e8aadffd9b7b9f5e59e916b3c1cc0c",
+    "front-end/dist/assets/purify.es-CvZeefXj.js": "4b465c6f9cb8c514e967b64b2b62df51981053c4508a656ce0c4b08e53fc2413",
+    "front-end/dist/assets/reportPdf-B2uIEaMk.js": "ec96e30b8a1dbc2d91550d56e44f24e500c30ab79df63b8ffb3bbc26c6d82806"
+  },
+  "verificacao_online": {
+    "resultado": "aprovado",
+    "url": "https://ergon-web-cre.pages.dev",
+    "janeiro_2027_liberado": true,
+    "mensalidades_disponiveis_para_revisao": 61,
+    "vencimento": "2027-01-15",
+    "master_pode_excluir_periodo": true,
+    "confirmacao_obrigatoria": true,
+    "pdf": true,
+    "larguras": [
+      1440,
+      390,
+      320
+    ],
+    "cobrancas_geradas_na_verificacao": 0,
+    "exclusoes_financeiras_na_verificacao": 0
+  }
+}

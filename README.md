@@ -20,7 +20,7 @@ Sistema web multi-tenant baseado em `idealizacao-sistema/idealizacao-ergon-multi
 
 Requisitos: Python 3.12+, Node.js 22+, PostgreSQL 16+ e um servidor SMTP para convites e recuperação.
 
-1. Em um **banco vazio**, aplique [`data-base/script/script-ergon.sql`](data-base/script/script-ergon.sql), depois [`data-base/script/migracao-001-multi-tenant.sql`](data-base/script/migracao-001-multi-tenant.sql), [`migracao-002-os-pecas-conclusao.sql`](data-base/script/migracao-002-os-pecas-conclusao.sql), [`migracao-003-preco-unitario-os.sql`](data-base/script/migracao-003-preco-unitario-os.sql), [`migracao-004-preco-cadastro-peca.sql`](data-base/script/migracao-004-preco-cadastro-peca.sql) e [`migracao-005-cobranca-soft-delete.sql`](data-base/script/migracao-005-cobranca-soft-delete.sql). Em banco que já contém a área administrativa, faça backup e aplique somente as migrações ainda pendentes, na ordem 001 → 002 → 003 → 004 → 005, uma vez cada. No Supabase, aplique também [`supabase-hardening.sql`](data-base/script/supabase-hardening.sql). Não recrie as tabelas existentes.
+1. Em um **banco vazio**, aplique [`data-base/script/script-ergon.sql`](data-base/script/script-ergon.sql), depois [`data-base/script/migracao-001-multi-tenant.sql`](data-base/script/migracao-001-multi-tenant.sql), [`migracao-002-os-pecas-conclusao.sql`](data-base/script/migracao-002-os-pecas-conclusao.sql), [`migracao-003-preco-unitario-os.sql`](data-base/script/migracao-003-preco-unitario-os.sql), [`migracao-004-preco-cadastro-peca.sql`](data-base/script/migracao-004-preco-cadastro-peca.sql), [`migracao-005-cobranca-soft-delete.sql`](data-base/script/migracao-005-cobranca-soft-delete.sql), [`migracao-006-servicos.sql`](data-base/script/migracao-006-servicos.sql), [`migracao-007-exclusao-periodo-cobrancas.sql`](data-base/script/migracao-007-exclusao-periodo-cobrancas.sql), [`migracao-008-exclusao-cobrancas-selecionadas.sql`](data-base/script/migracao-008-exclusao-cobrancas-selecionadas.sql), [`migracao-009-cobrancas-avulsas-complemento.sql`](data-base/script/migracao-009-cobrancas-avulsas-complemento.sql), [`migracao-010-reemissao-periodo-cobrancas.sql`](data-base/script/migracao-010-reemissao-periodo-cobrancas.sql) e [`migracao-011-descricao-planos.sql`](data-base/script/migracao-011-descricao-planos.sql). Em banco que já contém a área administrativa, faça backup e aplique somente as migrações ainda pendentes, na ordem 001 → 002 → 003 → 004 → 005 → 006 → 007 → 008 → 009 → 010 → 011, uma vez cada. No Supabase, aplique também [`supabase-hardening.sql`](data-base/script/supabase-hardening.sql). Não recrie as tabelas existentes.
 2. Configure as variáveis de ambiente da API. Exemplo em shell POSIX:
 
    ```sh
@@ -62,19 +62,82 @@ Requisitos: Python 3.12+, Node.js 22+, PostgreSQL 16+ e um servidor SMTP para co
 
 Para ensaiar sem envio externo, rode `back-end/.venv/bin/python back-end/tests/smtp_capture.py` em outro terminal e mantenha `MAIL_SERVER=127.0.0.1`, `MAIL_PORT=1025`, `MAIL_USE_TLS=false` e sem credenciais de SMTP. Abra `http://127.0.0.1:8025/` para ver os emails recebidos e acessar os links de convite e recuperação.
 
+## População demonstrativa
+
+O gerador [`back-end/seed_demo.py`](back-end/seed_demo.py) acrescenta 60 assistências (20 Básico e 40 Premium), mais de 1.700 clientes com 1 a 5 dispositivos cada, equipes variadas, OSs, solicitações com respostas, peças e serviços. Cada assistência recebe entre 10 e 100 OSs e solicitações. Fornecedores, despesas e receitas manuais são cadastrados somente nas Premium; pagamentos de OS geram receitas em ambos os planos, conforme a aplicação. O Básico mantém 1 gerente e até 5 técnicos; as Premium incluem equipes maiores.
+
+Os nomes, descrições, endereços e modelos são realistas, mas as pessoas, empresas, documentos e transações são fictícios. Emails usam o domínio reservado `.example`. O gerador não envia mensagens, não altera os planos nem apaga os dados existentes. Os preços dos produtos são demonstrativos; as mensalidades usam os preços dos planos ativos do banco.
+
+No PowerShell, com as dependências da API instaladas:
+
+```powershell
+# Simular e validar sem conectar ao banco:
+& back-end/.venv-dev-windows/Scripts/python.exe back-end/seed_demo.py
+
+# Acrescentar os dados no banco configurado no arquivo privado:
+& back-end/.venv-dev-windows/Scripts/python.exe back-end/seed_demo.py --apply --env-file back-end/.env.production --report output/populacao/2026-12-08.json
+
+# Conferir novamente o lote persistido, sem inserir:
+& back-end/.venv-dev-windows/Scripts/python.exe back-end/seed_demo.py --verify-only --env-file back-end/.env.production
+```
+
+A gravação ocorre em uma transação, com reserva de IDs pelas sequências existentes e conferência de todos os campos gerados antes do commit. Repetir a execução reconhece o lote e não duplica registros. Se os registros tiverem sido editados ou removidos depois, a conferência informa divergência e encerra sem alterar dados. Para repetir a conferência, preserve a mesma data de referência (`--as-of`, padrão `2026-12-08`) e distribuição (`--distribution`, padrão `mixed`).
+
+A senha aleatória e os emails de exemplo de gerente, técnico e cliente de cada assistência ficam em `temp/private-deploy/populacao-acessos.json`, ignorado pelo Git. Entre pela área **Assistência**. A senha não aparece no relatório público; `SEED_PASSWORD` permite definir outra senha inicial que atenda à política da aplicação. O arquivo privado precisa ser guardado para consultar os acessos; uma nova execução não redefine as senhas.
+
+Para verificar o gerador sem banco: defina `PYTHONPATH` para `back-end` e execute `python -m unittest discover -s back-end/tests -p test_seed_demo.py -v`.
+
+### Reconstrução completa
+
+Para **substituir integralmente** a população, use `back-end/reseed_demo.py`. A simulação padrão não conecta ao banco. A aplicação exige `--apply --confirm RESET_ERGON --env-file back-end/.env.production --report output/populacao/2026-12-10.json`: faz backup privado com `pg_dump`, limpa as 24 tabelas em uma transação e confere todos os registros antes do commit. Recria o Master mantendo suas credenciais e preserva as configurações dos planos Básico/Premium. Todos os demais dados e acessos são substituídos; IDs antigos não são reutilizados e sessões anteriores são invalidadas. O backup e os novos acessos completos ficam em `temp/private-deploy/`, ignorado pelo Git.
+
+A reconstrução inclui Wayne Tech (Premium) e Kent Assistência Técnica (Básico), com 100 OSs e solicitações cada, todos os estados, formas de pagamento, tipos de dispositivo, cobranças mensais/avulsas e cadastros ativos/inativos. Recursos exclusivos do Premium permanecem restritos a esse plano. Execute `test_reseed_demo.py` para conferir as variantes. `test_reseed_database.py` é opt-in com `RESEED_LOCAL_TEST=1`, aceita somente `127.0.0.1:55439/ergon_seed_reset_test` com esquema até 011 e testa a substituição e o rollback de falhas.
+
 ## QA administrativo
 
-Para reproduzir o QA de navegador, use banco LOCAL descartável `ergon_admin_test` com esquema até 005. Na pasta `back-end`, inicie `PYTHONPATH=. python tests/serve_admin_qa.py` com `DATABASE_URL` local e `JWT_SECRET` de teste; o servidor recria fixtures locais e atende em `127.0.0.1:5019`. No Vite, defina `ERGON_DEV_API_TARGET=http://127.0.0.1:5019`, deixe `VITE_API_URL` vazio e use porta 5189. Execute `node front-end/tests/admin-qa.cjs` com Playwright disponível (`PLAYWRIGHT_MODULE` e `CHROME_PATH` são opcionais). Ele verifica ambos os perfis, edição pela lista e histórico, bloqueio de cobranças pagas, exclusão, pesquisa além das 10 opções iniciais, simulação sem emissão e navegação dezembro/janeiro, com capturas desktop/mobile em `temp/tenant-verification/admin-qa`.
+Para reproduzir o QA de navegador, use banco LOCAL descartável `ergon_admin_test` com esquema até 011. Na pasta `back-end`, inicie `PYTHONPATH=. python tests/serve_admin_qa.py` com `DATABASE_URL` local e `JWT_SECRET` de teste; o servidor recria fixtures locais e atende em `127.0.0.1:5019`. No Vite, defina `ERGON_DEV_API_TARGET=http://127.0.0.1:5019`, deixe `VITE_API_URL` vazio e use porta 5189. Execute `node front-end/tests/admin-qa.cjs` com Playwright disponível (`PLAYWRIGHT_MODULE` e `CHROME_PATH` são opcionais). Ele verifica ambos os perfis, edição pela lista e histórico, bloqueio de cobranças pagas, exclusão, pesquisa além das 10 opções iniciais, simulação sem emissão e navegação dezembro/janeiro, com capturas desktop/mobile em `temp/tenant-verification/admin-qa`.
 
 Execute `test_admin_charge_migration.py` separadamente em um banco LOCAL **vazio** chamado `ergon_admin_migration_test`; esse teste aplica o esquema legado e a migração 005 duas vezes para verificar preservação e idempotência. Execute também `test_admin_charges.py` no banco `ergon_admin_test`.
 
-## Cobranças automáticas
+## Cobranças, simulação e Financeiro
 
-O Worker inclui um Cron Trigger diário às 12h UTC (9h de Brasília), que gera as cobranças do mês a partir do dia 15 sem depender de acessos ao sistema. O handler encaminha uma chamada WSGI interna autenticada, usando os mesmos bindings do banco. A emissão também continua disponível pela API e pelo comando `back-end/.venv/bin/python back-end/generate_charges.py`. Cada assistência recebe no máximo uma cobrança por mês; o valor é copiado do plano no momento da emissão. A confirmação do pagamento é manual: o sistema não processa transações financeiras. O agendamento precisa ser publicado e conferido no painel Cloudflare antes do uso em produção.
+O período de arrecadação é o próprio mês de vencimento: **12/2026 vence em 15/12/2026** e **01/2027 vence em 15/01/2027**. O complemento automático usa o mesmo mês, como `Mensalidade - dezembro/2026`. Referências automáticas da versão anterior são ajustadas na leitura; complementos personalizados e vazios são preservados. Os registros armazenados, valores, competências e pagamentos não são regravados por esta atualização.
+
+O Cron Trigger diário `0 12 * * *` (9h de Brasília) emite o **próximo período** no último dia do mês anterior. Por exemplo, em 31/12/2026 emite as mensalidades de janeiro/2027 que ainda não existirem. Cron, comando local e emissão manual usam a mesma geração idempotente e respeitam as exclusões de cobranças selecionadas. Períodos excluídos por inteiro podem ser emitidos novamente. Assistências que já tenham mensalidade naquele período não recebem outra.
+
+Em **Cobranças → Gerar cobranças**, o administrador revisa período, vencimento, complemento, quantidade, valor total e a lista das novas mensalidades antes de confirmar. Cancelar não emite cobranças. Planos e elegibilidade são conferidos novamente na confirmação. **Simular arrecadação** baixa um PDF do período com assistência, vencimento, mensalidade, quantidade e total; inclui mensalidades já emitidas e previstas, sem criar registros e sem incluir avulsas históricas.
+
+No menu do gerente, **Financeiro** substitui o acesso chamado Mensalidades da assinatura. A lista filtra mês/ano pela API e mantém o isolamento da assistência e as permissões de pagamento. Os filtros de período da administração, dos relatórios, dashboards e do financeiro usam um componente comum com setas próximas ao mês/ano. Os seletores de filtros e formulários usam o mesmo padrão visual do menu do usuário, com navegação por teclado, Escape, seleção e validação de campos obrigatórios, inclusive em modais.
+
+A criação de **Nova cobrança avulsa** foi removida da interface e da API (`410` para administradores autenticados). Avulsas existentes continuam no histórico, nas consultas, nos relatórios e no registro de pagamento; seus vencimentos personalizados são preservados. A estrutura 009 continua necessária para os dados históricos; a migração 010 libera os períodos anteriormente bloqueados, preservando cobranças e pagamentos.
+
+A situação é calculada pelo calendário de São Paulo: **Em aberto** até o vencimento, **Vencido** no dia seguinte, **Paga** quando quitada até o vencimento e **Paga em atraso** depois dele. A edição de complemento continua disponível nas cobranças em aberto.
+
+`test_billing_schedule.py`, `test_admin_charges.py` e `test_tenant_system.py` verificam calendário, virada de ano, emissão parcial, concorrência, projeção detalhada, preservação de registros, remoção de avulsas e filtro com isolamento por assistência. O roteiro `front-end/tests/qa-period-finance.cjs` valida Master, Comum e Gerente nas larguras 1440, 390 e 320, confirma ausência de emissão antes da confirmação, baixa PDFs, verifica menus/teclado e valida formulários obrigatórios. Use Vite local em `127.0.0.1:5193`; `ERGON_TEST_URL`, `PLAYWRIGHT_MODULE` e `CHROME_PATH` são opcionais. As capturas e PDFs ficam em `temp/tenant-verification/qa-period-finance`.
+
+## Exclusão de cobranças selecionadas
+
+Na **Lista de pagamentos**, o Master seleciona cobranças em aberto pelos checkboxes da primeira coluna e usa **Excluir selecionadas**. O checkbox do cabeçalho seleciona somente as cobranças em aberto exibidas pelo período e filtro de assistência atuais. Trocar a competência, o filtro ou a tela limpa a seleção. Cobranças pagas não podem ser marcadas.
+
+A confirmação mostra as assistências, a quantidade e o valor total e exige a competência `MM/AAAA`. O servidor bloqueia toda a seleção se algum item tiver sido pago, removido, ocultado ou movido para outro período. As cobranças selecionadas são removidas fisicamente; as pagas e as demais linhas permanecem. A migração **008**, aplicada antes da API, cria apenas o controle `CobrancaAssistenciaExcluida` para impedir a recriação dos itens removidos naquela assistência/competência, inclusive por geração ou edição de outra cobrança. As simulações também respeitam esse controle. A exclusão total do período limpa os controles dessa competência para permitir sua reemissão completa. Outros períodos e assistências continuam funcionando normalmente.
+
+O botão **Excluir cobranças do período** permanece na tela **Cobranças**, mantendo a exclusão total e o bloqueio quando existir qualquer pagamento. `test_admin_charges.py` valida as duas operações no PostgreSQL local; `front-end/tests/billing-selection-delete.cjs` verifica checkboxes, seleção de todas, filtros, confirmação, preservação das pagas, concorrência e computador/celular com respostas simuladas (mesmas variáveis dos demais roteiros de cobrança).
+
+## Exclusão definitiva das cobranças de um período
+
+Na tela **Cobranças**, o Master usa **Excluir cobranças do período** e confirma digitando a competência `MM/AAAA`. O resumo inclui registros ativos e ocultos. A exclusão remove fisicamente todas as cobranças daquela competência, em todas as assistências. Não é executada automaticamente ao publicar nem ao aplicar a migração.
+
+Se houver qualquer cobrança paga, mesmo oculta, a operação inteira é bloqueada e nenhum registro é excluído. O servidor confere novamente essa condição na transação de exclusão, com bloqueio das linhas para tratar pagamentos simultâneos. Pagamentos reais permanecem registrados; o sistema não realiza estornos bancários.
+
+Depois da exclusão total, o período pode receber novas cobranças por emissão manual, agendamento automático ou mudança de competência. O botão Gerar cobranças abre a revisão normalmente, e o Master pode repetir o ciclo de excluir e gerar. Mensalidades existentes continuam únicas por assistência/competência. A exclusão individual mantém seu comportamento de ocultação.
+
+A migração **010** limpa os marcadores da antiga regra em `PeriodoCobrancaExcluido` e as exclusões selecionadas vinculadas a esses períodos. Ela não altera cobranças nem pagamentos e pode ser reaplicada. A API deixa de gravar ou consultar bloqueios globais; os campos legados `Excluido` e `PeriodoExcluido` retornam `false` para compatibilidade com interfaces anteriores.
+
+Valide com `test_admin_charges.py` em PostgreSQL local com esquema até 011. O roteiro `front-end/tests/billing-period-delete.cjs` usa Vite local em `127.0.0.1:5193` e aceita `ERGON_TEST_URL`, `PLAYWRIGHT_MODULE` e `CHROME_PATH`; verifica a permissão de Master, a ausência da exclusão para Comum, confirmação, proteção de pagamentos, falha por pagamento simultâneo e seis ciclos de excluir/regenerar nas larguras 1440, 390 e 320 com respostas simuladas.
 
 ## Verificação
 
-Para a integração administrativa, use um banco descartável chamado `ergon_admin_test`; para a operação, use um PostgreSQL **local** chamado `ergon_tenant_test`. Aplique o esquema base e as migrações 001, 002, 003, 004, 005 e 006 em ambos. O teste operacional recusa hosts remotos. Os testes limpam as tabelas dos bancos de teste:
+Para a integração administrativa, use um banco descartável chamado `ergon_admin_test`; para a operação, use um PostgreSQL **local** chamado `ergon_tenant_test`. Aplique o esquema base e as migrações 001, 002, 003, 004, 005, 006, 007, 008, 009, 010 e 011 em ambos. O teste operacional recusa hosts remotos. Os testes limpam as tabelas dos bancos de teste:
 
 ```sh
 JWT_SECRET='segredo-local-com-mais-de-trinta-e-dois-caracteres' \
@@ -141,3 +204,16 @@ Os seletores da administração e da assistência compartilham bordas, setas, es
 A tela inicial da equipe apresenta dois painéis lado a lado no computador e empilhados no celular, com os cartões, cores e tipografia do Ergon. No painel de ordens de serviço, gerentes veem a distribuição das OSs em aberto por responsável; técnicos veem o total sob sua responsabilidade. O painel de solicitações reúne os contadores de novas e atualizações. Cada painel tem acesso à respectiva lista. Dashboard e relatórios têm período centralizado e setas para mudar de mês. Os relatórios operacionais podem ser exportados em CSV e PDF, respeitando as permissões existentes; receitas e despesas usam o período escolhido. O PDF é gerado no navegador e suas bibliotecas são carregadas apenas ao solicitar esse formato.
 
 O chat Premium responde consultas sobre OSs, solicitações e estoque. Gerentes também consultam o financeiro. Perguntas reconhecidas como externas ao Ergon são recusadas antes de carregar o contexto ou chamar IA; a resposta oferece sugestões adequadas ao perfil. Sem chave externa, usa consultas determinísticas. Para habilitar IA generativa, configure `CHATBOT_API_KEY` e `CHATBOT_MODEL` como segredos da API. O adaptador usa a API Responses da OpenAI, recebe somente um resumo autorizado, restringe o assunto ao Ergon e não oferece ações de escrita. A chamada real ao provedor precisa ser validada com a conta configurada. Veja o [guia de publicação](DEPLOY.md).
+
+
+## Descrição dos planos, revisão em lotes e troca de senha
+
+O Master pode cadastrar uma **Descrição do plano** de até 4.000 caracteres, com quebras de linha, no formulário de criação/edição. Categoria e permissões continuam controlando os recursos efetivos do plano. A migração **011** acrescenta `PlanoAssinatura.Descricao` e preenche os planos existentes com informações da categoria. Reaplicar a migração preserva descrições editadas e vazias, preços e cobranças. Requisições antigas sem o campo não apagam uma descrição já cadastrada.
+
+Em **Minha assistência**, o gerente encontra os dados cadastrais e o painel **Plano contratado** lado a lado no computador, empilhados no celular. O painel mostra nome, valor mensal, categoria e descrição retornados pelo plano efetivamente vinculado à assistência autenticada. A coluna Plano do Financeiro exibe somente o nome do plano.
+
+A revisão de geração de cobranças começa com **25 assistências**. Use **Carregar mais 25** ou **Carregar todas** no fim da lista. Os totais e a confirmação sempre abrangem todas as novas cobranças do período; abrir novamente reinicia a lista nas primeiras 25.
+
+Todos os perfis (Master, Comum, gerente, técnico e cliente) têm **Alterar senha** no menu do usuário. A tela exige senha atual, nova senha e confirmação. A API `PUT /api/auth/senha` valida a sessão, a senha atual e a regra existente de 8 a 12 caracteres, maiúscula, minúscula, número e caractere especial. A troca atualiza somente a conta autenticada, invalida suas sessões anteriores e links de recuperação pendentes, e pede novo login. Para clientes com múltiplos vínculos, a senha pertence à mesma conta compartilhada. Os campos de senha não são gravados em rascunhos ou armazenamento do navegador.
+
+`test_qa_plans_password.py` verifica permissões, migração, isolamento dos planos, todos os perfis, confirmação, política de senha, revogação de sessões/links e trocas simultâneas no banco local `ergon_admin_test`. `front-end/tests/qa-plans-password.cjs` usa Vite local em 5193, com respostas simuladas, para testar os cinco perfis nas larguras 1440, 390 e 320, descrição persistida, painel, carregamento 25/50/todas e troca de senha. Os mesmos parâmetros opcionais dos demais roteiros são aceitos.

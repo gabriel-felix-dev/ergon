@@ -1,4 +1,4 @@
-"""Servidor de QA: somente banco LOCAL descartável ergon_admin_test, esquema até 005.
+"""Servidor de QA: somente banco LOCAL descartável ergon_admin_test, esquema até 010.
 
 PYTHONPATH=. DATABASE_URL=... JWT_SECRET=... python tests/serve_admin_qa.py
 Recria fixtures locais. Contas master@test.local e comum@test.local: Teste1!a.

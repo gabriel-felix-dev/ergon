@@ -1,0 +1,36 @@
+{
+  "publicado_em_utc": "2026-12-10T03:51:15.544638+00:00",
+  "url": "https://ergon-web-cre.pages.dev",
+  "deploy_interface": "e64636a2-3d1b-42e3-a1b7-286bffff2e7d",
+  "alteracao": "Contadores centralizados com os controles de filtros; acima e à esquerda quando os filtros ocupam outra linha",
+  "listas_corrigidas": [
+    "admin: AssistÃªncias",
+    "admin: UsuÃ¡rios",
+    "gerente: Clientes",
+    "gerente: Despesas",
+    "gerente: Fornecedores",
+    "gerente: Ordens de serviÃ§o",
+    "gerente: PeÃ§as",
+    "gerente: Receitas",
+    "gerente: ServiÃ§os",
+    "gerente: SolicitaÃ§Ãµes",
+    "gerente: UsuÃ¡rios"
+  ],
+  "conferencias_layout_online": 90,
+  "casos_com_contadores": 55,
+  "desvio_maximo_centros_px": 0.0,
+  "larguras": [
+    320,
+    390,
+    768,
+    1366,
+    1920
+  ],
+  "build": "aprovado",
+  "verificacao_em_producao": "aprovada",
+  "somente_leitura": true,
+  "validacao_antes_da_correcao": {
+    "resultado": "desalinhamento reproduzido",
+    "desvio_px": 10.5
+  }
+}

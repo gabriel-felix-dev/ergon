@@ -1,0 +1,24 @@
+{
+  "publicado_em_utc": "2026-12-09T02:08:32.727294+00:00",
+  "url": "https://ergon-web-cre.pages.dev",
+  "api_versao": "43d284f1-d186-4647-991e-b221b4cbee8d",
+  "deploy_interface": "6a11c158-e746-48ca-8226-7c40bb0c6f70",
+  "migracao": "007",
+  "cobrancas_preservadas": 422,
+  "exclusoes_executadas": 0,
+  "backup_privado_concluido": true,
+  "testes_backend": 28,
+  "verificacoes_interface_locais": 48,
+  "regra_pagamentos": "Qualquer cobrança paga bloqueia a exclusão do período inteiro.",
+  "verificacao_online": {
+    "resultado": "aprovado",
+    "url": "https://ergon-web-cre.pages.dev",
+    "checks": 9,
+    "pagas_protegidas": 1,
+    "periodo": "12/2026",
+    "desktop": true,
+    "celular": true,
+    "exclusoes_executadas": 0,
+    "gravacoes_financeiras": 0
+  }
+}

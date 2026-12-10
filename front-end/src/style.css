@@ -8,17 +8,49 @@
   --control-radius:9px;
   --control-focus:#22b7ab;
   --control-ring:0 0 0 3px #22b7ab1f;
+  --filter-height:46px;
+  --field-label-line-height:20px;
+  --field-label-gap:8px;
+  --field-text-inset:13px;
   --dropdown-hover:#edf7f5;
   --dropdown-selected:#dff7f3
 }
 
 .billing-actions { justify-content:center !important }
+.billing-list-controls { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:18px }
+.billing-selection-actions { display:flex; flex-wrap:wrap; align-items:center; min-height:var(--filter-height); gap:12px }
+.billing-selection-count { color:#647b90; font-size:.85rem }
+.billing-checkbox-cell { width:44px; text-align:center }
+.billing-checkbox-cell input { width:18px; height:18px; min-height:0; margin:0; accent-color:#12ab9d; cursor:pointer }
+.billing-checkbox-cell input:disabled { cursor:not-allowed }
+.billing-delete-list { list-style:none; padding:0; margin:0 0 20px }
+.billing-delete-list li { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; padding:10px 0; border-bottom:1px solid #edf1f3 }
+.billing-delete-list li > span { min-width:0; flex:1 }
+.billing-delete-list small { display:block; margin-top:4px; font-size:12px; color:#647b90; overflow-wrap:anywhere }
+.badge.overdue { color:#a83737; background:#fce9e9 }
+.badge.late { color:#8d5a10; background:#fff0cf }
+.billing-history-head { flex-wrap:wrap }
+.billing-complement { max-width:280px; white-space:normal; overflow-wrap:anywhere }
+.tenant-shell .table-wrap td.billing-complement { white-space:normal }
+.billing-text { overflow-wrap:anywhere; min-width:0 }
 .period-arrow { min-width:38px; padding:7px 12px; font-size:1.15rem }
 .sidebar .brand-button + nav { margin-top:36px }
 .nav-icon svg { display:block }
 
 * {
   box-sizing:border-box
+}
+
+.visually-hidden {
+  position:absolute !important;
+  width:1px !important;
+  height:1px !important;
+  padding:0 !important;
+  margin:-1px !important;
+  overflow:hidden !important;
+  clip-path:inset(50%) !important;
+  white-space:nowrap !important;
+  border:0 !important
 }
 
 body {
@@ -381,6 +413,31 @@ a {
   text-align:left
 }
 .dropdown-trigger:hover { border-color:#a3c9c3 }
+.plan-description { white-space:pre-line; overflow-wrap:anywhere; line-height:1.7 }
+td small.plan-description { max-width:450px; margin-top:8px; color:#647b90 }
+.assistance-profile-grid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr); gap:24px; align-items:start }
+.assistance-profile-grid > .panel { min-width:0; margin:0; width:100% }
+.subscription-plan-panel h3 { margin-top:24px }
+.subscription-price { font-size:1.75rem; font-weight:700; color:#17384d }
+.subscription-price small { font-size:.9rem; font-weight:400 }
+.billing-load-more { display:flex; align-items:center; flex-wrap:wrap; gap:8px 18px; margin-top:14px }
+.billing-load-more p { flex-basis:100%; margin:0; font-size:.85rem }
+.password-panel > p { line-height:1.6; margin-bottom:24px }
+@media(max-width:1000px) { .assistance-profile-grid { grid-template-columns:minmax(0,1fr) } }
+.select-control { display:inline-block; min-width:130px; max-width:100%; vertical-align:middle }
+.field .select-control { display:block; width:100% }
+.select-control > select[hidden] { display:none }
+.select-options { z-index:2000; margin:0; overscroll-behavior:contain }
+.select-options .option-focused { background:var(--dropdown-hover) }
+.select-options [aria-disabled=true] { opacity:.45; cursor:default }
+.select-control > small[role=alert] { display:block; color:#b33434; margin-top:4px }
+.period-filter { align-items:center; margin-inline:auto }
+.period-filter-controls { display:grid; grid-template-columns:var(--filter-height) minmax(0,1fr) var(--filter-height); gap:6px; width:100%; min-width:0 }
+.period-filter-controls > input[type=month] { width:100%; min-width:0; height:var(--filter-height); border:1px solid var(--control-border); border-radius:var(--control-radius); padding:9px 12px; font:inherit; font-size:.875rem; color:#385063; background:#fff }
+.period-filter-controls > button { height:var(--filter-height); width:var(--filter-height); min-width:0; padding:8px }
+.panel-head > .period-filter { margin-inline:0 }
+.tenant-dashboard > .period-filter { margin-bottom:24px }
+.report-card > .period-filter { margin-bottom:20px }
 .dropdown-trigger[aria-expanded=true] { border-color:var(--control-focus); box-shadow:var(--control-ring) }
 .dropdown-trigger:focus-visible,.user-menu details summary:focus-visible,.dropdown button:focus-visible,.dropdown-option:focus-visible {
   outline:2px solid var(--control-focus);
@@ -553,8 +610,20 @@ a {
   margin-bottom:22px
 }
 
+.panel-head:has(> .filters) { flex-wrap:wrap; align-items:flex-end }
+.panel-head > .filters { margin-left:auto }
+.panel-head > h2 { flex-shrink:0 }
+
 .panel-head h2 {
   margin:6px 0 0
+}
+
+/* O contador ocupa a mesma altura dos controles. */
+.panel-head:has(> .filters) h2 {
+  display:flex;
+  align-items:center;
+  min-height:var(--filter-height);
+  margin:0
 }
 
 .panel-head select,.filters select,.period-controls select,.period-controls input,.year-input {
@@ -664,12 +733,16 @@ a {
   margin-bottom:17px
 }
 
-.field > span,.field > label {
+.field > span:not(.select-control),.field > label {
   display:block;
   font-size:.875rem;
   color:#3c4f62;
   font-weight:700;
-  margin-bottom:8px
+  line-height:var(--field-label-line-height);
+  text-align:left;
+  padding-inline:var(--field-text-inset);
+  overflow-wrap:anywhere;
+  margin-bottom:var(--field-label-gap)
 }
 
 .field input,.field select,.field textarea {
@@ -910,6 +983,9 @@ td small {
   background:#f1f9f8
 }
 
+.history-charge-period { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere }
+.history-charge-period small { color:#647b90; font-size:12px }
+
 .admin-billing-filter { margin-bottom:18px }
 .admin-assistance-filter { position:relative; width:min(100%,360px) }
 .admin-assistance-options {
@@ -1027,33 +1103,89 @@ td small {
 
 .plan-distribution {
   display:grid;
-  gap:16px
+  gap:14px
 }
 
-.plan-distribution>div {
+.plan-distribution-panel > h2 {
+  margin:0 0 26px;
+  text-align:center
+}
+
+.plan-distribution-row {
   display:grid;
-  grid-template-columns:130px 1fr 35px;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr) 26px;
   align-items:center;
   gap:16px;
-  font-size:.82rem
+  font-size:.875rem;
+  line-height:1.5
 }
 
-.plan-distribution>div>div {
+.plan-distribution-name { min-width:0; overflow-wrap:anywhere; font-weight:650; color:#17384d }
+.plan-distribution-count { text-align:right; font-weight:700; color:#17384d }
+
+.plan-distribution-meter {
+  min-width:0;
   height:8px;
-  background:#e9f0f2;
+  background:#e8eef1;
   border-radius:6px
 }
 
-.plan-distribution i {
+.plan-distribution-meter > span {
   display:block;
   height:100%;
-  background:#24b9ae;
+  background:#12ab9d;
   border-radius:6px
+}
+
+.plan-distribution-total {
+  display:flex;
+  justify-content:space-between;
+  gap:16px;
+  margin-top:18px;
+  padding-top:14px;
+  border-top:1px solid #e3ecf1;
+  color:#17384d;
+  font-size:.875rem
+}
+
+@media(max-width:480px) {
+  .plan-distribution-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 24px; gap:10px }
 }
 
 .filters {
   display:flex;
-  gap:8px
+  flex-wrap:wrap;
+  align-items:flex-end;
+  justify-content:flex-end;
+  max-width:100%;
+  gap:12px
+}
+
+.filter-field { display:flex; flex-direction:column; width:160px; min-width:0; max-width:100%; margin:0 }
+.filter-field--search { width:240px }
+.filter-field--status { width:280px }
+.filter-field--person { width:260px }
+.filter-field--period { width:310px }
+.filter-field--assistance { width:360px }
+.period-filter.filter-field { margin-inline:auto }
+.panel-head > .period-filter.filter-field,.filters > .period-filter.filter-field { margin-inline:0 }
+.filter-field > input,.filter-field > .select-control,.filter-field > .dropdown-trigger { width:100%; min-width:0; max-width:100% }
+.filter-field > input,.filter-field .dropdown-trigger { height:var(--filter-height); min-height:var(--filter-height); border:1px solid var(--control-border); border-radius:var(--control-radius); background:#fff; color:#385063; padding:10px 12px; font-size:.875rem; line-height:1.5 }
+.filter-field > input:focus,.period-filter-controls > input:focus { outline:none; border-color:var(--control-focus); box-shadow:var(--control-ring) }
+.filters > .period-filter { margin:0; align-items:flex-start }
+
+@media(max-width:1100px) {
+  .panel-head > .filters { width:100%; justify-content:flex-start }
+  .panel-head:has(> .filters) h2 { min-height:0 }
+  .filters > .filter-field { flex:1 1 200px }
+  .filters > .filter-field--status,.filters > .filter-field--period { flex-basis:280px }
+}
+
+@media(max-width:640px) {
+  .filters { width:100%; justify-content:flex-start }
+  .filters > .filter-field { flex:1 1 100%; width:100% }
+  .panel-head:has(> .filters) { align-items:stretch }
+  .panel-head > .period-filter { width:100% }
 }
 
 .report-grid {
@@ -1066,6 +1198,7 @@ td small {
   display:flex;
   flex-direction:column;
   align-items:flex-start;
+  min-width:0;
   min-height:225px
 }
 
@@ -1460,9 +1593,6 @@ td small {
   }
   .filters {
     width:100%
-  }
-  .filters select {
-    max-width:50%
   }
   .chart {
     gap:4px

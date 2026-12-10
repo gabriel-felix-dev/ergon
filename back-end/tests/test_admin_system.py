@@ -19,7 +19,7 @@ class AdminSystemTest(TestCase):
         if url.path != '/ergon_admin_test' or url.hostname not in ('localhost','127.0.0.1'):
             raise RuntimeError('Use somente um banco LOCAL descartável chamado ergon_admin_test')
         with transaction() as c:
-            execute(c, '''TRUNCATE public."CobrancaAssinatura", public."RecuperacaoSenha",
+            execute(c, '''TRUNCATE public."PeriodoCobrancaExcluido", public."CobrancaAssinatura", public."RecuperacaoSenha",
                 public."ConviteCadastro", public."GerenteAssistencia", public."AssistenciaTecnica",
                 public."PlanoAssinatura", public."Administrador" RESTART IDENTITY CASCADE''')
             one(c, '''INSERT INTO public."Administrador"

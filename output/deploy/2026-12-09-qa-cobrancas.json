@@ -1,0 +1,35 @@
+{
+  "publicado_em_utc": "2026-12-09T12:17:18.206434+00:00",
+  "origem": "qa-ergon/alterações ergon.md",
+  "url": "https://ergon-web-cre.pages.dev",
+  "api_versao": "4d73336a-4010-4667-8acd-8dceee9c2c0a",
+  "deploy_interface": "bbeb8c01-cd9f-48fe-9b42-8a636a5b2357",
+  "migracao": "009",
+  "alteracoes": [
+    "Status Vencido e Paga em atraso",
+    "Complemento opcional com referência automática das mensalidades",
+    "Cobranças avulsas no perfil da assistência"
+  ],
+  "cobrancas_preservadas_na_migracao": 361,
+  "valores_pagamentos_e_competencias_inalterados": true,
+  "backup_privado_concluido": true,
+  "testes_backend": 43,
+  "verificacoes_interface_locais": 122,
+  "pdf_longo_renderizado_e_inspecionado": true,
+  "verificacao_online": {
+    "resultado": "aprovado",
+    "url": "https://ergon-web-cre.pages.dev",
+    "cobrancas_conferidas": 361,
+    "status_encontrados": {
+      "Em aberto": 75,
+      "Paga": 286
+    },
+    "complemento": true,
+    "formulario_avulsa": true,
+    "desktop": true,
+    "celular": true,
+    "pdf": true,
+    "cobrancas_criadas": 0,
+    "alteracoes_financeiras": 0
+  }
+}

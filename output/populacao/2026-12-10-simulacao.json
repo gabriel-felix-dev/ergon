@@ -1,0 +1,142 @@
+{
+  "data_referencia": "2026-12-10",
+  "dados_ficticios": true,
+  "assistencias_por_plano": {
+    "Basico": 20,
+    "Premium": 40
+  },
+  "totais": {
+    "AssistenciaTecnica": 60,
+    "GerenteAssistencia": 532,
+    "ClienteConta": 1889,
+    "ClienteAssistencia": 1890,
+    "Dispositivo": 5731,
+    "Fornecedor": 714,
+    "Peca": 1635,
+    "Servico": 1254,
+    "OrdemServico": 3462,
+    "OrdemServicoPeca": 3301,
+    "OrdemServicoServico": 4546,
+    "PagamentoOS": 1144,
+    "Lancamento": 2639,
+    "Solicitacao": 3404,
+    "RespostaSolicitacao": 5620,
+    "CobrancaAssinatura": 368
+  },
+  "receitas": 1646,
+  "despesas": 993,
+  "intervalos_por_assistencia": {
+    "GerenteAssistencia": {
+      "min": 2,
+      "max": 16
+    },
+    "ClienteAssistencia": {
+      "min": 18,
+      "max": 101
+    },
+    "Dispositivo": {
+      "min": 47,
+      "max": 309
+    },
+    "OrdemServico": {
+      "min": 12,
+      "max": 100
+    },
+    "Solicitacao": {
+      "min": 11,
+      "max": 100
+    },
+    "Peca": {
+      "min": 16,
+      "max": 40
+    },
+    "Servico": {
+      "min": 10,
+      "max": 41
+    },
+    "Fornecedor": {
+      "min": 11,
+      "max": 25
+    },
+    "ReceitaPremium": {
+      "min": 16,
+      "max": 47
+    },
+    "DespesaPremium": {
+      "min": 10,
+      "max": 39
+    }
+  },
+  "assistencias_especiais": [
+    {
+      "nome": "Kent Assistência Técnica",
+      "plano": "Basico",
+      "cobertura": {
+        "todos_status_os": true,
+        "todos_status_solicitacao": true,
+        "todas_formas_pagamento": true,
+        "todos_status_cobranca": true,
+        "mensalidades_e_avulsas": true,
+        "tipos_dispositivos": true,
+        "estoque_zerado_baixo_normal": true,
+        "pecas_sem_preco_e_em_garantia": true,
+        "servico_sem_custo": true,
+        "registros_ativos_inativos": true,
+        "os_com_sem_itens": true,
+        "os_sem_cobranca": true
+      },
+      "quantidades": {
+        "GerenteAssistencia": 8,
+        "ClienteAssistencia": 101,
+        "Dispositivo": 309,
+        "Peca": 31,
+        "Servico": 38,
+        "OrdemServico": 100,
+        "OrdemServicoPeca": 88,
+        "OrdemServicoServico": 132,
+        "PagamentoOS": 16,
+        "Lancamento": 16,
+        "Solicitacao": 100,
+        "RespostaSolicitacao": 280,
+        "CobrancaAssinatura": 10
+      }
+    },
+    {
+      "nome": "Wayne Tech",
+      "plano": "Premium",
+      "cobertura": {
+        "todos_status_os": true,
+        "todos_status_solicitacao": true,
+        "todas_formas_pagamento": true,
+        "todos_status_cobranca": true,
+        "mensalidades_e_avulsas": true,
+        "tipos_dispositivos": true,
+        "estoque_zerado_baixo_normal": true,
+        "pecas_sem_preco_e_em_garantia": true,
+        "servico_sem_custo": true,
+        "registros_ativos_inativos": true,
+        "os_com_sem_itens": true,
+        "os_sem_cobranca": true
+      },
+      "quantidades": {
+        "GerenteAssistencia": 13,
+        "ClienteAssistencia": 101,
+        "Dispositivo": 301,
+        "Fornecedor": 25,
+        "Peca": 32,
+        "Servico": 41,
+        "OrdemServico": 100,
+        "OrdemServicoPeca": 86,
+        "OrdemServicoServico": 132,
+        "PagamentoOS": 16,
+        "Lancamento": 60,
+        "Solicitacao": 100,
+        "RespostaSolicitacao": 280,
+        "CobrancaAssinatura": 10
+      }
+    }
+  ],
+  "controles_avulsas": 8,
+  "cliente_com_multiplos_vinculos": true,
+  "estado": "simulação validada, sem conexão com o banco"
+}

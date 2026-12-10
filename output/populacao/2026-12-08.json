@@ -1,0 +1,71 @@
+{
+  "data_referencia": "2026-12-08",
+  "dados_ficticios": true,
+  "assistencias_por_plano": {
+    "Basico": 20,
+    "Premium": 40
+  },
+  "totais": {
+    "AssistenciaTecnica": 60,
+    "GerenteAssistencia": 520,
+    "ClienteConta": 1725,
+    "ClienteAssistencia": 1725,
+    "Dispositivo": 5141,
+    "Fornecedor": 700,
+    "Peca": 1605,
+    "Servico": 1200,
+    "OrdemServico": 3299,
+    "OrdemServicoPeca": 3261,
+    "OrdemServicoServico": 4342,
+    "PagamentoOS": 1132,
+    "Lancamento": 2600,
+    "Solicitacao": 3235,
+    "RespostaSolicitacao": 5100,
+    "CobrancaAssinatura": 300
+  },
+  "receitas": 1620,
+  "despesas": 980,
+  "intervalos_por_assistencia": {
+    "GerenteAssistencia": {
+      "min": 2,
+      "max": 16
+    },
+    "ClienteAssistencia": {
+      "min": 18,
+      "max": 42
+    },
+    "Dispositivo": {
+      "min": 42,
+      "max": 133
+    },
+    "OrdemServico": {
+      "min": 10,
+      "max": 100
+    },
+    "Solicitacao": {
+      "min": 10,
+      "max": 100
+    },
+    "Peca": {
+      "min": 16,
+      "max": 40
+    },
+    "Servico": {
+      "min": 10,
+      "max": 30
+    },
+    "Fornecedor": {
+      "min": 11,
+      "max": 24
+    },
+    "ReceitaPremium": {
+      "min": 16,
+      "max": 47
+    },
+    "DespesaPremium": {
+      "min": 10,
+      "max": 39
+    }
+  },
+  "estado": "inserido e conferido"
+}

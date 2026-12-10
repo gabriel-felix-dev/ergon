@@ -1,0 +1,35 @@
+{
+  "publicado_em_utc": "2026-12-10T04:01:15.978748+00:00",
+  "url": "https://ergon-web-cre.pages.dev",
+  "deploy_interface": "50ca4233-0cf4-4e43-b852-84753dcac161",
+  "preferencia_usuario": "À esquerda, alinhados ao texto dentro do campo",
+  "alteracoes": [
+    "Títulos com o mesmo recuo do texto interno dos campos",
+    "Altura de linha de 20px e espaçamento de 8px",
+    "Rótulo de período alinhado ao texto do seletor de mês",
+    "Estilos de rótulos separados do conteúdo dos seletores"
+  ],
+  "build": "aprovado",
+  "verificacao_em_producao": "aprovada",
+  "telas_filtros": 18,
+  "formularios": 23,
+  "conferencias_filtros": 90,
+  "conferencias_formularios": 92,
+  "larguras_filtros": [
+    320,
+    390,
+    768,
+    1366,
+    1920
+  ],
+  "larguras_formularios": [
+    320,
+    390,
+    768,
+    1440
+  ],
+  "desvio_maximo_px": 0,
+  "espacamento_rotulo_controle_px": 8,
+  "titulos_medidos": 528,
+  "somente_leitura_em_producao": true
+}

@@ -1,0 +1,26 @@
+{
+  "publicado_em_utc": "2026-12-09T02:42:53.056735+00:00",
+  "url": "https://ergon-web-cre.pages.dev",
+  "api_versao": "8dd81b02-d4a9-4589-b145-8c167151d66b",
+  "deploy_interface": "f8ffe05e-7f2c-4cdd-95cd-9e88ce92574c",
+  "migracao": "008",
+  "cobrancas_preservadas_na_migracao": 361,
+  "cobrancas_inalteradas_na_verificacao": true,
+  "backup_privado_concluido": true,
+  "testes_backend": 35,
+  "verificacoes_interface_locais": 74,
+  "verificacao_online": {
+    "resultado": "aprovado",
+    "url": "https://ergon-web-cre.pages.dev",
+    "checks": 14,
+    "cobrancas_na_lista": 61,
+    "pagas_protegidas": 1,
+    "checkboxes": true,
+    "botao_selecao": true,
+    "exclusao_total_mantida": true,
+    "desktop": true,
+    "celular": true,
+    "exclusoes_executadas": 0,
+    "gravacoes_financeiras": 0
+  }
+}

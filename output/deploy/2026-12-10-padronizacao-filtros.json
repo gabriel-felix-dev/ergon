@@ -1,0 +1,35 @@
+{
+  "publicado_em_utc": "2026-12-10T03:45:10.209281+00:00",
+  "url": "https://ergon-web-cre.pages.dev",
+  "deploy_interface": "29dc8803-61e2-4756-a4c0-ae4bfce37a8e",
+  "build": "aprovado",
+  "telas_revisadas": 18,
+  "larguras": [
+    320,
+    390,
+    768,
+    1366,
+    1920
+  ],
+  "conferencias_locais": 90,
+  "conferencias_producao": 90,
+  "altura_filtros_px": 46,
+  "menus_teclado_formularios": "aprovados",
+  "verificacoes_em_producao_somente_leitura": true,
+  "alteracoes": [
+    "Altura, bordas e espaçamentos consistentes nos filtros",
+    "Rótulos visíveis e alinhados",
+    "Larguras estáveis para pesquisa, situação, status, responsável e período",
+    "Campos adaptados a tablet e celular",
+    "Menus de opções sem deslocamento da página"
+  ],
+  "artefatos": {
+    "index.html": "074443a1ae2d3e5dc5a654a0ead6205af1c967c23abbc972498ebc549dfe8aea",
+    "assets/html2canvas.esm-DXEQVQnt.js": "7b07a9ca175c614e8e7de447198d35b0d161dd50db2c63b5f7fd6ea0e1e876f2",
+    "assets/index-CsiJxF-V.css": "b80dd5a3b2dd676a85867d3b939f2d5e02a5f0fceef29f0bb4193224cdfa09ed",
+    "assets/index-UGmzq6ul.js": "c3cf17bb741e4f3848cf8c9c2a2fa868ecc616d9fb0dda567f829f05d3cb7c7e",
+    "assets/index.es-Bw-4E2mL.js": "6f85080925e42f9552eb99775bf192bd8927a8f0f3ca299039fe5dcb5517ee67",
+    "assets/purify.es-CvZeefXj.js": "4b465c6f9cb8c514e967b64b2b62df51981053c4508a656ce0c4b08e53fc2413",
+    "assets/reportPdf-a-fxwXlG.js": "4cf19b1bebe298020acfe4ba9ca4b918f615694ffc0a22905665e0a4beae88cd"
+  }
+}

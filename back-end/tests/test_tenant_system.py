@@ -31,7 +31,7 @@ class TenantSystemTest(unittest.TestCase):
             p = patch.object(api_app, name, side_effect=lambda *args, target=target: target.append(args))
             p.start(); self.addCleanup(p.stop)
         with transaction() as c:
-            execute(c, '''TRUNCATE public."AssistenciaTecnica",public."Administrador",public."PlanoAssinatura",public."ClienteConta" RESTART IDENTITY CASCADE''')
+            execute(c, '''TRUNCATE public."PeriodoCobrancaExcluido",public."AssistenciaTecnica",public."Administrador",public."PlanoAssinatura",public."ClienteConta" RESTART IDENTITY CASCADE''')
             execute(c, '''INSERT INTO public."PlanoAssinatura" ("Nome","ValorMensal","Categoria") VALUES ('Premium',500,'Premium'),('Básico',300,'Basico')''')
             for i in (1,2):
                 execute(c, '''INSERT INTO public."AssistenciaTecnica" ("Nome","Documento","Email","Telefone","Endereco","IdPlanoAssinatura")
@@ -421,6 +421,7 @@ class TenantSystemTest(unittest.TestCase):
         other_charge = self.req('GET','/operacao/mensalidades',self.other,expected=200)[1][0]
         self.assertEqual(len(charges),1)
         charge = charges[0]
+        self.assertEqual(charge['DataVencimento'], '2026-12-15')
         self.req('GET','/operacao/mensalidades',self.tech,expected=403)
         self.req('PUT',f'/operacao/mensalidades/{charge["Id"]}/pagamento',self.tech,{'dataPagamento':'2026-12-08'},403)
         self.req('PUT',f'/operacao/mensalidades/{other_charge["Id"]}/pagamento',self.manager,{'dataPagamento':'2026-12-08'},404)
